@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AlgoLab.Compiler/AlgoLab.Compiler.csproj" />
+    <Project Path="src/AlgoLab.Core/AlgoLab.Core.csproj" />
+    <Project Path="src/AlgoLab.Data/AlgoLab.Data.csproj" />
+    <Project Path="src/AlgoLab.Execution/AlgoLab.Execution.csproj" />
+    <Project Path="src/AlgoLab.Runner/AlgoLab.Runner.csproj" />
+    <Project Path="src/AlgoLab.Web/AlgoLab.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AlgoLab.Tests/AlgoLab.Tests.csproj" />
+  </Folder>
+</Solution>

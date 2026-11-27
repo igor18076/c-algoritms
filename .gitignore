@@ -1,0 +1,31 @@
+# Build output
+**/bin/
+**/obj/
+*.user
+.vs/
+*.suo
+
+# NuGet
+*.nupkg
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+src/AlgoLab.Web/wwwroot/dist/
+src/AlgoLab.Web/wwwroot/js/app*.js
+src/AlgoLab.Web/wwwroot/assets/
+
+# Runtime data (SQLite, logs)
+*.db
+*.db-shm
+*.db-wal
+src/AlgoLab.Web/App_Data/
+logs/
+
+# IDE
+.idea/
+*.slnx.user
+
+# Misc
+debug_*.txt
+*.log

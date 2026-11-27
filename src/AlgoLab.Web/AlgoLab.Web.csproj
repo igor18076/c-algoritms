@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\AlgoLab.Core\AlgoLab.Core.csproj" />
+    <ProjectReference Include="..\AlgoLab.Compiler\AlgoLab.Compiler.csproj" />
+    <ProjectReference Include="..\AlgoLab.Execution\AlgoLab.Execution.csproj" />
+    <ProjectReference Include="..\AlgoLab.Data\AlgoLab.Data.csproj" />
+    <ProjectReference Include="..\AlgoLab.Runner\AlgoLab.Runner.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>
