@@ -16,7 +16,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY . .
 COPY --from=frontend /src/AlgoLab.Web/wwwroot ./src/AlgoLab.Web/wwwroot
-RUN dotnet restore AlgoLab.slnx
+# Восстанавливаем только веб-проект (тесты в образ не входят).
+RUN dotnet restore src/AlgoLab.Web/AlgoLab.Web.csproj
 RUN dotnet publish src/AlgoLab.Web/AlgoLab.Web.csproj -c Release -o /app/publish --no-restore /p:UseAppHost=false
 
 # --- 3. Рантайм ---
