@@ -1,0 +1,20 @@
+{
+  "name": "algolab-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AlgoLab — образовательная платформа для практики алгоритмов на C#",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "monaco-editor": "^0.52.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10"
+  }
+}

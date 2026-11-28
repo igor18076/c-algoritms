@@ -1,0 +1,230 @@
+using System.Security.Claims;
+using System.Text.Json;
+using AlgoLab.Core.Contracts;
+using AlgoLab.Core.Execution;
+using AlgoLab.Core.Tasks;
+using AlgoLab.Data;
+using AlgoLab.Execution;
+using AlgoLab.Web.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace AlgoLab.Web.Controllers;
+
+[ApiController]
+[Route("api")]
+[Authorize]
+public class ProblemsController : ControllerBase
+{
+    private readonly AppDbContext _db;
+    private readonly ProblemService _problems;
+    private readonly SolutionTester _tester;
+    private readonly BenchmarkRunner _benchmark;
+
+    public ProblemsController(AppDbContext db, ProblemService problems, SolutionTester tester, BenchmarkRunner benchmark)
+    {
+        _db = db;
+        _problems = problems;
+        _tester = tester;
+        _benchmark = benchmark;
+    }
+
+    [HttpGet("problems")]
+    public async Task<IActionResult> List()
+    {
+        var userId = GetUserId();
+        var problems = await _db.Problems.OrderBy(p => p.Order).ToListAsync();
+        var result = new List<object>();
+        foreach (var p in problems)
+        {
+            result.Add(new
+            {
+                p.Slug,
+                p.Order,
+                p.Title,
+                p.Level,
+                levelDisplay = p.Level.ToDisplay(),
+                p.Category,
+                categoryDisplay = p.Category.ToDisplay(),
+                status = userId is null ? CellStatus.NotStarted : await _problems.GetStatusAsync(userId.Value, p.Id),
+            });
+        }
+        return Ok(result);
+    }
+
+    [HttpGet("problems/{slug}")]
+    public async Task<IActionResult> Detail(string slug)
+    {
+        var p = await _db.Problems.Include(x => x.Tests).FirstOrDefaultAsync(x => x.Slug == slug);
+        if (p is null) return NotFound();
+        return Ok(await _problems.ToViewAsync(p, GetUserId()));
+    }
+
+    public sealed class RunRequest
+    {
+        public string Code { get; set; } = "";
+        public string InputJson { get; set; } = "[]";
+        public bool Trace { get; set; }
+    }
+
+    [HttpPost("problems/{slug}/run")]
+    public async Task<IActionResult> Run(string slug, [FromBody] RunRequest req)
+    {
+        var p = await _db.Problems.Include(x => x.Tests).FirstOrDefaultAsync(x => x.Slug == slug);
+        if (p is null) return NotFound();
+
+        var seed = ProblemService.ToTaskSeed(p);
+        var result = await _tester.RunAsync(seed, req.Code, req.InputJson, req.Trace);
+        return Ok(result);
+    }
+
+    public sealed class CheckRequest
+    {
+        public string Code { get; set; } = "";
+    }
+
+    [HttpPost("problems/{slug}/check")]
+    public async Task<IActionResult> Check(string slug, [FromBody] CheckRequest req)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
+
+        var p = await _db.Problems.Include(x => x.Tests).FirstOrDefaultAsync(x => x.Slug == slug);
+        if (p is null) return NotFound();
+
+        var seed = ProblemService.ToTaskSeed(p);
+        var report = await _tester.CheckAsync(seed, req.Code);
+
+        var submission = new Submission
+        {
+            UserId = userId.Value,
+            ProblemId = p.Id,
+            Code = req.Code,
+            Status = report.Status,
+            StatusMessage = report.StatusMessage,
+            ReportJson = JsonSerializer.Serialize(report),
+            ScoreJson = report.Score is null ? null : JsonSerializer.Serialize(report.Score),
+            PassedCount = report.PassedCount,
+            TotalCount = report.TotalCount,
+            NeedsReview = report.Score?.NeedsReview ?? false,
+        };
+        _db.Submissions.Add(submission);
+        await _db.SaveChangesAsync();
+
+        return Ok(report);
+    }
+
+    public sealed class SaveRequest
+    {
+        public string Code { get; set; } = "";
+    }
+
+    [HttpPost("problems/{slug}/save")]
+    public async Task<IActionResult> Save(string slug, [FromBody] SaveRequest req)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
+        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug);
+        if (p is null) return NotFound();
+
+        var saved = await _db.SavedSolutions.FirstOrDefaultAsync(s => s.UserId == userId && s.ProblemId == p.Id);
+        if (saved is null)
+        {
+            _db.SavedSolutions.Add(new SavedSolution { UserId = userId.Value, ProblemId = p.Id, Code = req.Code });
+        }
+        else
+        {
+            saved.Code = req.Code;
+            saved.UpdatedAt = DateTime.UtcNow;
+        }
+        await _db.SaveChangesAsync();
+        return Ok(new { success = true });
+    }
+
+    [HttpGet("problems/{slug}/submissions")]
+    public async Task<IActionResult> Submissions(string slug)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
+        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug);
+        if (p is null) return NotFound();
+
+        var subsRaw = await _db.Submissions
+            .Where(s => s.UserId == userId && s.ProblemId == p.Id)
+            .OrderByDescending(s => s.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+        var subs = subsRaw.Select(s => new
+        {
+            s.Id,
+            s.Status,
+            s.StatusMessage,
+            s.PassedCount,
+            s.TotalCount,
+            score = s.ScoreJson is null ? null : DeserializeScore(s.ScoreJson)?.Total,
+            s.NeedsReview,
+            s.CreatedAt,
+        }).ToList();
+        return Ok(subs);
+    }
+
+    [HttpGet("me/progress")]
+    public async Task<IActionResult> Progress()
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
+
+        var problems = await _db.Problems.OrderBy(p => p.Order).ToListAsync();
+        var result = new List<object>();
+        foreach (var p in problems)
+        {
+            var subs = await _db.Submissions
+                .Where(s => s.UserId == userId && s.ProblemId == p.Id)
+                .ToListAsync();
+            int? best = null;
+            foreach (var s in subs)
+            {
+                var sc = s.ScoreJson is null ? null : DeserializeScore(s.ScoreJson);
+                if (sc is not null && (best is null || sc.Total > best)) best = sc.Total;
+            }
+            result.Add(new
+            {
+                p.Slug,
+                status = await _problems.GetStatusAsync(userId.Value, p.Id),
+                score = best,
+                attempts = subs.Count,
+            });
+        }
+        return Ok(result);
+    }
+
+    public sealed class BenchmarkRequest
+    {
+        public string Slug { get; set; } = "";
+        public List<string> Codes { get; set; } = new();
+        public List<int> Sizes { get; set; } = new();
+    }
+
+    [HttpPost("benchmark")]
+    public async Task<IActionResult> Benchmark([FromBody] BenchmarkRequest req)
+    {
+        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == req.Slug);
+        if (p is null) return NotFound();
+        var seed = ProblemService.ToTaskSeed(p);
+        var report = await _benchmark.RunAsync(seed, req.Codes, req.Sizes);
+        return Ok(report);
+    }
+
+    private static ScoreResult? DeserializeScore(string json)
+    {
+        try { return JsonSerializer.Deserialize<ScoreResult>(json); }
+        catch { return null; }
+    }
+
+    private int? GetUserId()
+    {
+        var v = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return int.TryParse(v, out var id) ? id : null;
+    }
+}
