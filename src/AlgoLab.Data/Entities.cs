@@ -50,6 +50,10 @@ public class Problem
     public string HintsJson { get; set; } = "[]";
     public string Visualization { get; set; } = "{}";
     public string ReferenceSolution { get; set; } = "";
+
+    /// <summary>Задание в архиве: скрыто от студентов, остаётся доступным в редакторе преподавателя.</summary>
+    public bool Archived { get; set; }
+
     public List<TestCase> Tests { get; set; } = new();
 }
 
@@ -86,6 +90,9 @@ public class SessionProblem
     public int ProblemId { get; set; }
     public Problem? Problem { get; set; }
     public int Order { get; set; }
+
+    /// <summary>Обязательная задача занятия (иначе — дополнительная).</summary>
+    public bool IsMandatory { get; set; }
 }
 
 public class Submission
@@ -105,6 +112,10 @@ public class Submission
     public int PassedCount { get; set; }
     public int TotalCount { get; set; }
     public bool NeedsReview { get; set; }
+
+    /// <summary>Назначена устная защита решения (режим «защита решения»).</summary>
+    public bool NeedsOralDefense { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

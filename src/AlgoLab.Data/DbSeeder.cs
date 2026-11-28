@@ -102,7 +102,7 @@ public static class DbSeeder
         int order = 0;
         foreach (var problem in problemEntities)
         {
-            session.Problems.Add(new SessionProblem { Problem = problem, Order = order++ });
+            session.Problems.Add(new SessionProblem { Problem = problem, Order = order++, IsMandatory = true });
         }
         db.Sessions.Add(session);
 

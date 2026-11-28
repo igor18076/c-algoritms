@@ -34,9 +34,9 @@ public class ProblemsController : ControllerBase
     public async Task<IActionResult> List()
     {
         var userId = GetUserId();
-        var problems = await _db.Problems.OrderBy(p => p.Order).ToListAsync();
+        var problems = await LoadVisibleProblemsAsync(userId);
         var result = new List<object>();
-        foreach (var p in problems)
+        foreach (var (p, isMandatory) in problems)
         {
             result.Add(new
             {
@@ -47,6 +47,7 @@ public class ProblemsController : ControllerBase
                 levelDisplay = p.Level.ToDisplay(),
                 p.Category,
                 categoryDisplay = p.Category.ToDisplay(),
+                isMandatory,
                 status = userId is null ? CellStatus.NotStarted : await _problems.GetStatusAsync(userId.Value, p.Id),
             });
         }
@@ -56,7 +57,8 @@ public class ProblemsController : ControllerBase
     [HttpGet("problems/{slug}")]
     public async Task<IActionResult> Detail(string slug)
     {
-        var p = await _db.Problems.Include(x => x.Tests).FirstOrDefaultAsync(x => x.Slug == slug);
+        var p = await _db.Problems.Include(x => x.Tests)
+            .FirstOrDefaultAsync(x => x.Slug == slug && !x.Archived);
         if (p is null) return NotFound();
         return Ok(await _problems.ToViewAsync(p, GetUserId()));
     }
@@ -66,7 +68,7 @@ public class ProblemsController : ControllerBase
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized();
-        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug);
+        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug && !x.Archived);
         if (p is null) return NotFound();
 
         var seed = ProblemService.ToTaskSeed(p);
@@ -84,7 +86,8 @@ public class ProblemsController : ControllerBase
     [HttpPost("problems/{slug}/run")]
     public async Task<IActionResult> Run(string slug, [FromBody] RunRequest req)
     {
-        var p = await _db.Problems.Include(x => x.Tests).FirstOrDefaultAsync(x => x.Slug == slug);
+        var p = await _db.Problems.Include(x => x.Tests)
+            .FirstOrDefaultAsync(x => x.Slug == slug && !x.Archived);
         if (p is null) return NotFound();
 
         var seed = ProblemService.ToTaskSeed(p);
@@ -103,7 +106,8 @@ public class ProblemsController : ControllerBase
         var userId = GetUserId();
         if (userId is null) return Unauthorized();
 
-        var p = await _db.Problems.Include(x => x.Tests).FirstOrDefaultAsync(x => x.Slug == slug);
+        var p = await _db.Problems.Include(x => x.Tests)
+            .FirstOrDefaultAsync(x => x.Slug == slug && !x.Archived);
         if (p is null) return NotFound();
 
         var seed = ProblemService.ToTaskSeed(p);
@@ -138,7 +142,7 @@ public class ProblemsController : ControllerBase
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized();
-        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug);
+        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug && !x.Archived);
         if (p is null) return NotFound();
 
         var saved = await _db.SavedSolutions.FirstOrDefaultAsync(s => s.UserId == userId && s.ProblemId == p.Id);
@@ -160,7 +164,7 @@ public class ProblemsController : ControllerBase
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized();
-        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug);
+        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug && !x.Archived);
         if (p is null) return NotFound();
 
         var subsRaw = await _db.Submissions
@@ -188,7 +192,7 @@ public class ProblemsController : ControllerBase
         var userId = GetUserId();
         if (userId is null) return Unauthorized();
 
-        var problems = await _db.Problems.OrderBy(p => p.Order).ToListAsync();
+        var problems = await _db.Problems.Where(p => !p.Archived).OrderBy(p => p.Order).ToListAsync();
         var result = new List<object>();
         foreach (var p in problems)
         {
@@ -233,6 +237,53 @@ public class ProblemsController : ControllerBase
     {
         try { return JsonSerializer.Deserialize<ScoreResult>(json); }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// Задачи, видимые студенту: если у его группы есть активное занятие —
+    /// только задачи этого занятия (в порядке занятия); иначе — все неархивные.
+    /// </summary>
+    private async Task<List<(Problem Problem, bool IsMandatory)>> LoadVisibleProblemsAsync(int? userId)
+    {
+        var now = DateTime.UtcNow;
+
+        Session? activeSession = null;
+        if (userId is not null)
+        {
+            var groupId = await _db.Users
+                .Where(u => u.Id == userId)
+                .Select(u => u.GroupId)
+                .FirstOrDefaultAsync();
+            if (groupId is not null)
+            {
+                activeSession = await _db.Sessions
+                    .Where(s => s.GroupId == groupId && s.StartTime <= now && s.EndTime >= now)
+                    .OrderByDescending(s => s.StartTime)
+                    .ThenByDescending(s => s.Id)
+                    .FirstOrDefaultAsync();
+            }
+        }
+
+        if (activeSession is not null)
+        {
+            var rows = await _db.SessionProblems
+                .Where(sp => sp.SessionId == activeSession.Id)
+                .Include(sp => sp.Problem)
+                .OrderBy(sp => sp.Order)
+                .ThenBy(sp => sp.Id)
+                .ToListAsync();
+            return rows
+                .Where(sp => sp.Problem is not null && !sp.Problem.Archived)
+                .Select(sp => (sp.Problem!, sp.IsMandatory))
+                .ToList();
+        }
+
+        var all = await _db.Problems
+            .Where(p => !p.Archived)
+            .OrderBy(p => p.Order)
+            .ThenBy(p => p.Id)
+            .ToListAsync();
+        return all.Select(p => (p, false)).ToList();
     }
 
     private int? GetUserId()

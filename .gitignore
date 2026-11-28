@@ -28,3 +28,6 @@ logs/
 # Misc
 debug_*.txt
 *.log
+
+# Isolated run copy of the app (for browser tests while building)
+.run/

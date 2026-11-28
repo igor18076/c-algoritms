@@ -50,5 +50,7 @@ public sealed class SubmissionView
     [JsonPropertyName("statusMessage")] public string StatusMessage { get; set; } = "";
     [JsonPropertyName("reportJson")] public string ReportJson { get; set; } = "{}";
     [JsonPropertyName("traceJson")] public string? TraceJson { get; set; }
+    [JsonPropertyName("needsReview")] public bool NeedsReview { get; set; }
+    [JsonPropertyName("needsOralDefense")] public bool NeedsOralDefense { get; set; }
     [JsonPropertyName("createdAt")] public DateTime CreatedAt { get; set; }
 }

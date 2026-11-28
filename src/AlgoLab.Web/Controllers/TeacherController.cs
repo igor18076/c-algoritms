@@ -3,6 +3,7 @@ using System.Text.Json;
 using AlgoLab.Core.Contracts;
 using AlgoLab.Core.Execution;
 using AlgoLab.Data;
+using AlgoLab.Execution;
 using AlgoLab.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,11 +18,13 @@ public class TeacherController : ControllerBase
 {
     private readonly AppDbContext _db;
     private readonly ProblemService _problems;
+    private readonly SolutionTester _tester;
 
-    public TeacherController(AppDbContext db, ProblemService problems)
+    public TeacherController(AppDbContext db, ProblemService problems, SolutionTester tester)
     {
         _db = db;
         _problems = problems;
+        _tester = tester;
     }
 
     [HttpGet("dashboard")]
@@ -90,8 +93,52 @@ public class TeacherController : ControllerBase
             StatusMessage = s.StatusMessage,
             ReportJson = s.ReportJson,
             TraceJson = s.TraceJson,
+            NeedsReview = s.NeedsReview,
+            NeedsOralDefense = s.NeedsOralDefense,
             CreatedAt = s.CreatedAt,
         });
+    }
+
+    public sealed class VisualizeRequest
+    {
+        /// <summary>JSON-массив аргументов метода (как в /api/problems/{slug}/run).</summary>
+        public string InputJson { get; set; } = "[]";
+    }
+
+    /// <summary>
+    /// Режим защиты решения: прогнать код конкретной попытки студента на выбранных
+    /// входных данных с полной трассировкой и вернуть <see cref="ExecutionResult"/>.
+    /// </summary>
+    [HttpPost("submissions/{id:int}/visualize")]
+    public async Task<IActionResult> Visualize(int id, [FromBody] VisualizeRequest req)
+    {
+        var s = await _db.Submissions
+            .Include(x => x.Problem)
+            .ThenInclude(p => p!.Tests)
+            .FirstOrDefaultAsync(x => x.Id == id);
+        if (s?.Problem is null) return NotFound(new { error = "Попытка не найдена." });
+
+        var seed = ProblemService.ToTaskSeed(s.Problem);
+        var input = string.IsNullOrWhiteSpace(req.InputJson) ? "[]" : req.InputJson;
+        var result = await _tester.RunAsync(seed, s.Code, input, trace: true);
+        return Ok(result);
+    }
+
+    public sealed class OralDefenseRequest
+    {
+        public bool Required { get; set; }
+    }
+
+    /// <summary>Назначить/снять устную защиту для попытки.</summary>
+    [HttpPost("submissions/{id:int}/oral-defense")]
+    public async Task<IActionResult> OralDefense(int id, [FromBody] OralDefenseRequest req)
+    {
+        var s = await _db.Submissions.FirstOrDefaultAsync(x => x.Id == id);
+        if (s is null) return NotFound(new { error = "Попытка не найдена." });
+
+        s.NeedsOralDefense = req.Required;
+        await _db.SaveChangesAsync();
+        return Ok(new { success = true, needsOralDefense = s.NeedsOralDefense });
     }
 
     public sealed class ReviewRequest
@@ -145,6 +192,82 @@ public class TeacherController : ControllerBase
         // UTF-8 с BOM для корректного отображения кириллицы в Excel.
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv)).ToArray();
         return File(bytes, "text/csv; charset=utf-8", "algolab-results.csv");
+    }
+
+    /// <summary>Текущая активность: последние попытки и сохранения студентов.</summary>
+    [HttpGet("activity")]
+    public async Task<IActionResult> Activity([FromQuery] int take = 50)
+    {
+        take = Math.Clamp(take, 1, 200);
+
+        var submissions = await _db.Submissions
+            .AsNoTracking()
+            .Include(s => s.User)
+            .Include(s => s.Problem)
+            .OrderByDescending(s => s.CreatedAt)
+            .ThenByDescending(s => s.Id)
+            .Take(take)
+            .ToListAsync();
+
+        var saves = await _db.SavedSolutions
+            .AsNoTracking()
+            .Include(s => s.User)
+            .Include(s => s.Problem)
+            .OrderByDescending(s => s.UpdatedAt)
+            .Take(take)
+            .ToListAsync();
+
+        return Ok(new TeacherActivityView
+        {
+            Submissions = submissions.Select(s => new ActivitySubmissionView
+            {
+                Id = s.Id,
+                StudentId = s.UserId,
+                StudentName = s.User?.FullName ?? "?",
+                ProblemSlug = s.Problem?.Slug ?? "",
+                ProblemTitle = s.Problem?.Title ?? "",
+                Status = s.Status,
+                StatusMessage = s.StatusMessage,
+                PassedCount = s.PassedCount,
+                TotalCount = s.TotalCount,
+                NeedsReview = s.NeedsReview,
+                NeedsOralDefense = s.NeedsOralDefense,
+                CreatedAt = s.CreatedAt,
+            }).ToList(),
+            Saves = saves.Select(s => new ActivitySavedSolutionView
+            {
+                StudentId = s.UserId,
+                StudentName = s.User?.FullName ?? "?",
+                ProblemSlug = s.Problem?.Slug ?? "",
+                ProblemTitle = s.Problem?.Title ?? "",
+                UpdatedAt = s.UpdatedAt,
+            }).ToList(),
+        });
+    }
+
+    /// <summary>Последний сохранённый код студента по задаче (для проверки преподавателем).</summary>
+    [HttpGet("students/{id:int}/saved/{slug}")]
+    public async Task<IActionResult> SavedCode(int id, string slug)
+    {
+        var student = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
+        if (student is null) return NotFound(new { error = "Студент не найден." });
+
+        var problem = await _db.Problems.AsNoTracking().FirstOrDefaultAsync(p => p.Slug == slug);
+        if (problem is null) return NotFound(new { error = $"Задание «{slug}» не найдено." });
+
+        var saved = await _db.SavedSolutions
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.UserId == id && s.ProblemId == problem.Id);
+
+        return Ok(new SavedCodeView
+        {
+            StudentId = student.Id,
+            StudentName = student.FullName,
+            ProblemSlug = problem.Slug,
+            ProblemTitle = problem.Title,
+            Code = saved?.Code,
+            UpdatedAt = saved?.UpdatedAt,
+        });
     }
 
     [HttpPost("rating")]

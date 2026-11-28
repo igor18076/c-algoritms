@@ -48,6 +48,9 @@ namespace AlgoLab.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("Archived")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Category")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -198,6 +201,9 @@ namespace AlgoLab.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsMandatory")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("Order")
                         .HasColumnType("INTEGER");
 
@@ -228,6 +234,9 @@ namespace AlgoLab.Data.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("NeedsOralDefense")
+                        .HasColumnType("INTEGER");
 
                     b.Property<bool>("NeedsReview")
                         .HasColumnType("INTEGER");
