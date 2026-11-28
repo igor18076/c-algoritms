@@ -85,6 +85,13 @@ try
         var arrArg = argsArr.FirstOrDefault(a => a is int[]);
         result.ResultJson = arrArg is int[] arr ? ArgMapper.Jsonify(arr) : "null";
     }
+    else if (ret is int[] bigArray && (long)bigArray.Length * 12 > MaxOutputChars(manifest))
+    {
+        // Защита от патологически большого массива ещё до сериализации.
+        result.Status = ExecutionStatus.RuntimeError;
+        result.StatusMessage = "Результат исполнения превышает допустимый размер вывода.";
+        result.ResultJson = null;
+    }
     else
     {
         result.ResultJson = ArgMapper.Jsonify(ret);
@@ -109,7 +116,7 @@ result.Trace = manifest.TraceEnabled ? Tracer.Drain().ToList() : null;
 result.Stats = Tracer.GetStats();
 result.TraceTruncated = Tracer.Truncated;
 
-var json = JsonSerializer.Serialize(result);
+var json = SerializeBounded(result, MaxOutputChars(manifest));
 Console.WriteLine(json);
 if (!string.IsNullOrEmpty(manifest.OutputPath))
 {
@@ -117,6 +124,27 @@ if (!string.IsNullOrEmpty(manifest.OutputPath))
     catch { /* не критично */ }
 }
 return 0;
+
+// Ограничение размера вывода (~1 МБ): если сериализованный результат слишком велик,
+// вместо него возвращается компактная ошибка.
+static string SerializeBounded(ExecutionResult result, int maxChars)
+{
+    var json = JsonSerializer.Serialize(result);
+    if (maxChars <= 0 || json.Length <= maxChars)
+        return json;
+
+    var bounded = new ExecutionResult
+    {
+        Status = ExecutionStatus.RuntimeError,
+        StatusMessage = "Результат исполнения превышает допустимый размер вывода.",
+        TimeMs = result.TimeMs,
+        TraceTruncated = true,
+    };
+    return JsonSerializer.Serialize(bounded);
+}
+
+static int MaxOutputChars(RunManifest m) =>
+    m.MaxOutputBytes > 0 ? (int)Math.Min(int.MaxValue, m.MaxOutputBytes) : 1_048_576;
 
 static void HandleException(Exception ex, ExecutionResult result)
 {

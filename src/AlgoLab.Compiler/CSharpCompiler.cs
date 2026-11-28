@@ -109,7 +109,16 @@ public sealed class CSharpCompiler
             });
         }
 
-        // 6. Проверка запрещённых конструкций самостоятельности (семантическая модель).
+        // 6. Смещение строк (из-за обёртки) — нужно для корректных номеров в диагностике.
+        var firstOrigLine = SourceWrapper.FirstMemberEditorLine(userCode);
+        var firstWrapped = root.DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault();
+        int offset = 0;
+        if (firstWrapped is not null)
+        {
+            offset = firstWrapped.GetLocation().GetLineSpan().StartLinePosition.Line - firstOrigLine;
+        }
+
+        // 7. Контроль самостоятельности и белый список API (семантическая модель).
         if (options.EnforceIndependence)
         {
             foreach (var inv in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -118,8 +127,21 @@ public sealed class CSharpCompiler
                 if (symbol is not null && IsBannedMethod(symbol))
                 {
                     var loc = inv.GetLocation().GetLineSpan().StartLinePosition;
-                    result.Violations.Add($"Строка {loc.Line + 1}: использование «{symbol.Name}» запрещено — реализуйте алгоритм вручную.");
+                    result.Violations.Add($"Строка {Math.Max(1, loc.Line + 1 - offset)}: использование «{symbol.Name}» запрещено — реализуйте алгоритм вручную.");
                 }
+            }
+            foreach (var apiViolation in ApiWhitelist.Validate(model, root, offset))
+            {
+                result.Violations.Add(apiViolation);
+                // Белый список API — блокирующая проверка (код не исполняется), в отличие от
+                // эвристик самостоятельности.
+                result.Diagnostics.Add(new CompileDiagnostic
+                {
+                    Severity = "Error",
+                    Message = apiViolation,
+                    Code = "API_NOT_ALLOWED",
+                    IsError = true,
+                });
             }
         }
 
@@ -127,15 +149,6 @@ public sealed class CSharpCompiler
         {
             result.Success = false;
             return result;
-        }
-
-        // 7. Смещение строк (из-за обёртки).
-        var firstOrigLine = SourceWrapper.FirstMemberEditorLine(userCode);
-        var firstWrapped = root.DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault();
-        int offset = 0;
-        if (firstWrapped is not null)
-        {
-            offset = firstWrapped.GetLocation().GetLineSpan().StartLinePosition.Line - firstOrigLine;
         }
 
         // 8. Инструментирование.

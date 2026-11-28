@@ -9,9 +9,10 @@ services:
     environment:
       # База SQLite на отдельном томе (данные сохраняются при перезапуске).
       ConnectionStrings__Default: "Data Source=/data/algolab.db"
-      # Настраиваемая учётная запись преподавателя.
+      # Настраиваемая учётная запись преподавателя. Если пароль не задан —
+      # генерируется случайный и выводится в лог (docker compose logs algolab).
       Teacher__Username: "${TEACHER_USERNAME:-teacher}"
-      Teacher__Password: "${TEACHER_PASSWORD:-teacher123}"
+      Teacher__Password: "${TEACHER_PASSWORD:-}"
       Teacher__Name: "${TEACHER_NAME:-Преподаватель}"
       # Управляемая очередь исполнения кода.
       Execution__MaxParallelism: "${MAX_PARALLELISM:-4}"

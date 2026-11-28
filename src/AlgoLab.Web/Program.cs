@@ -46,12 +46,28 @@ public class Program
         using (var scope = app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
             var cfg = builder.Configuration;
+
+            // Безопасность: не использовать стандартный пароль преподавателя в эксплуатации.
+            var teacherUsername = cfg["Teacher:Username"] ?? "teacher";
+            var teacherPassword = cfg["Teacher:Password"];
+            if (string.IsNullOrEmpty(teacherPassword))
+            {
+                teacherPassword = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8));
+                app.Logger.LogWarning(
+                    "Переменная TEACHER_PASSWORD не задана — сгенерирован случайный пароль преподавателя (логин: {Username}): {Password}",
+                    teacherUsername, teacherPassword);
+            }
+            else if (teacherPassword == "teacher123")
+            {
+                app.Logger.LogWarning("Используется стандартный пароль преподавателя. Смените его через TEACHER_PASSWORD в эксплуатации.");
+            }
+
             await DbSeeder.SeedAsync(
                 db,
-                cfg["Teacher:Username"] ?? "teacher",
-                cfg["Teacher:Password"] ?? "teacher123",
+                teacherUsername,
+                teacherPassword,
                 cfg["Teacher:Name"] ?? "Преподаватель");
         }
 

@@ -52,6 +52,26 @@ public static class SubsetValidator
             base.VisitAnonymousMethodExpression(node);
         }
 
+        public override void VisitPostfixUnaryExpression(PostfixUnaryExpressionSyntax node)
+        {
+            if ((node.IsKind(SyntaxKind.PostIncrementExpression) || node.IsKind(SyntaxKind.PostDecrementExpression))
+                && node.Operand is ElementAccessExpressionSyntax)
+            {
+                Messages.Add(Format("Инкремент/декремент элемента массива (например a[i]++) не поддерживается — используйте a[i] = a[i] + 1.", node));
+            }
+            base.VisitPostfixUnaryExpression(node);
+        }
+
+        public override void VisitPrefixUnaryExpression(PrefixUnaryExpressionSyntax node)
+        {
+            if ((node.IsKind(SyntaxKind.PreIncrementExpression) || node.IsKind(SyntaxKind.PreDecrementExpression))
+                && node.Operand is ElementAccessExpressionSyntax)
+            {
+                Messages.Add(Format("Инкремент/декремент элемента массива (например ++a[i]) не поддерживается — используйте a[i] = a[i] + 1.", node));
+            }
+            base.VisitPrefixUnaryExpression(node);
+        }
+
         public override void VisitTryStatement(TryStatementSyntax node)
         {
             Messages.Add(Format("Конструкции try/catch в пользовательском коде не поддерживаются.", node));

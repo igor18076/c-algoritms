@@ -61,6 +61,19 @@ public class ProblemsController : ControllerBase
         return Ok(await _problems.ToViewAsync(p, GetUserId()));
     }
 
+    [HttpGet("problems/{slug}/individual-input")]
+    public async Task<IActionResult> IndividualInput(string slug)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
+        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug);
+        if (p is null) return NotFound();
+
+        var seed = ProblemService.ToTaskSeed(p);
+        var input = IndividualInputGenerator.Generate(seed, userId.Value, p.Id, null);
+        return Ok(new { inputJson = input });
+    }
+
     public sealed class RunRequest
     {
         public string Code { get; set; } = "";

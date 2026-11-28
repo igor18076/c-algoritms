@@ -20,4 +20,10 @@ public sealed class ExecutionLimits
 
     /// <summary>Интервал контрольных снимков массива.</summary>
     public int SnapshotInterval { get; set; } = 64;
+
+    /// <summary>Максимальный размер вывода результата исполнения (result.json), байт.</summary>
+    public long MaxOutputBytes { get; set; } = 1_048_576; // ~1 МБ
+
+    /// <summary>Корневой каталог для временных файлов запусков (null — системный TEMP).</summary>
+    public string? TempRoot { get; set; }
 }

@@ -63,10 +63,7 @@ public sealed class Instrumenter : CSharpSyntaxRewriter
 
         // Тело с инструментированием (для Full добавляем пролог/эпилог и try/catch).
         var bodyStatements = new List<StatementSyntax>();
-        foreach (var stmt in body.Statements)
-        {
-            AddStatement(bodyStatements, Visit(stmt));
-        }
+        VisitStatementList(body.Statements, bodyStatements);
 
         if (returnTypeIsVoid && Full && body.Statements.LastOrDefault() is not ReturnStatementSyntax)
         {
@@ -79,6 +76,21 @@ public sealed class Instrumenter : CSharpSyntaxRewriter
 
         if (!Full)
         {
+            // CountersOnly: журнал событий не пишется, но глубина рекурсии и кооперативная
+            // отмена должны работать — добавляем только EnterMethod/ExitMethod.
+            bodyStatements.Insert(0, Stmt(Call("EnterMethod", new ExpressionSyntax[]
+            {
+                Str(node.Identifier.Text),
+            }, Line(node))));
+
+            if (returnTypeIsVoid && body.Statements.LastOrDefault() is not ReturnStatementSyntax)
+            {
+                bodyStatements.Add(Stmt(Call("ExitMethod", new ExpressionSyntax[]
+                {
+                    Str(node.Identifier.Text),
+                    LiteralExpression(SyntaxKind.NullLiteralExpression),
+                }, Line(node))));
+            }
             return node.WithBody(Block(bodyStatements));
         }
 
@@ -109,18 +121,26 @@ public sealed class Instrumenter : CSharpSyntaxRewriter
     public override SyntaxNode? VisitBlock(BlockSyntax node)
     {
         var result = new List<StatementSyntax>();
-        var statements = node.Statements;
+        VisitStatementList(node.Statements, result);
+        return node.WithStatements(List(result));
+    }
+
+    /// <summary>
+    /// Посещает список инструкций с распознаванием обмена через временную переменную.
+    /// Используется как для блоков, так и для тела метода (чтобы swap распознавался и на верхнем уровне).
+    /// </summary>
+    private void VisitStatementList(SyntaxList<StatementSyntax> statements, List<StatementSyntax> target)
+    {
         for (int i = 0; i < statements.Count; i++)
         {
             if (Full && TryMatchSwap(statements, i, out var swapCall, out var consumed))
             {
-                result.Add(Stmt(swapCall));
+                target.Add(Stmt(swapCall));
                 i += consumed - 1;
                 continue;
             }
-            AddStatement(result, Visit(statements[i]));
+            AddStatement(target, Visit(statements[i]));
         }
-        return node.WithStatements(List(result));
     }
 
     public override SyntaxNode? VisitExpressionStatement(ExpressionStatementSyntax node)
@@ -187,7 +207,8 @@ public sealed class Instrumenter : CSharpSyntaxRewriter
 
         if (node.Expression is null)
         {
-            if (Full && _currentMethod is not null)
+            // void-return: закрываем кадр метода (во всех режимах инструментирования).
+            if (_currentMethod is not null)
                 return Block(
                     Stmt(Call("ExitMethod", new ExpressionSyntax[]
                     {
@@ -200,7 +221,18 @@ public sealed class Instrumenter : CSharpSyntaxRewriter
 
         var value = (ExpressionSyntax)Visit(node.Expression)!;
         if (!Full)
-            return node.WithExpression(value);
+        {
+            // CountersOnly: без события Return, но с выходом из метода для корректного учёта глубины.
+            if (_currentMethod is null)
+                return node.WithExpression(value);
+
+            var retTmp = IdentifierName(FreshName("__algolab_ret"));
+            return Block(
+                LocalDeclarationStatement(VariableDeclaration(ParseTypeName("var"))
+                    .AddVariables(VariableDeclarator(retTmp.Identifier).WithInitializer(EqualsValueClause(value)))),
+                Stmt(Call("ExitMethod", new ExpressionSyntax[] { Str(_currentMethod), retTmp }, Line(node))),
+                ReturnStatement(retTmp));
+        }
 
         var tmp = IdentifierName(FreshName("__algolab_ret"));
         return Block(

@@ -26,6 +26,8 @@ public sealed class RunManifest
     [JsonPropertyName("maxEvents")] public int MaxEvents { get; set; } = 200_000;
     /// <summary>Предел рабочего множества процесса в байтах (0 — без проверки).</summary>
     [JsonPropertyName("memoryLimitBytes")] public long MemoryLimitBytes { get; set; }
+    /// <summary>Максимальный размер вывода результата (0 — значение по умолчанию из лимитов).</summary>
+    [JsonPropertyName("maxOutputBytes")] public long MaxOutputBytes { get; set; }
     /// <summary>Путь к файлу, куда Runner запишет JSON-результат.</summary>
     [JsonPropertyName("outputPath")] public string? OutputPath { get; set; }
 }
