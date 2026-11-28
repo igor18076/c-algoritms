@@ -14,6 +14,7 @@ public sealed class AppDbContext : DbContext
     public DbSet<SessionProblem> SessionProblems => Set<SessionProblem>();
     public DbSet<Submission> Submissions => Set<Submission>();
     public DbSet<SavedSolution> SavedSolutions => Set<SavedSolution>();
+    public DbSet<PredictAttempt> PredictAttempts => Set<PredictAttempt>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -57,6 +58,20 @@ public sealed class AppDbContext : DbContext
             .HasOne(s => s.Problem)
             .WithMany()
             .HasForeignKey(s => s.ProblemId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Ответы режима «Предскажи следующий шаг»: связь со студентом и задачей.
+        b.Entity<PredictAttempt>()
+            .HasIndex(a => new { a.UserId, a.ProblemId });
+        b.Entity<PredictAttempt>()
+            .HasOne(a => a.User)
+            .WithMany()
+            .HasForeignKey(a => a.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+        b.Entity<PredictAttempt>()
+            .HasOne(a => a.Problem)
+            .WithMany()
+            .HasForeignKey(a => a.ProblemId)
             .OnDelete(DeleteBehavior.Cascade);
 
         // Перечисления храним как строки для читаемости.

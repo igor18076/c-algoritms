@@ -38,6 +38,7 @@ import { buildTraceModel, type Frame, type TraceModel } from '../student/viz/tra
 import { renderLegend } from '../student/viz/renderer';
 import { renderCallTree } from '../student/viz/callTree';
 import { Player } from '../student/viz/player';
+import { PredictMode } from '../student/viz/predictMode';
 import {
   STATUS_EXPLANATION,
   adjustDiagnosticLines,
@@ -207,6 +208,10 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
   const playerHost = el('div');
   vizPane.appendChild(playerHost);
 
+  // Режим «Предскажи следующий шаг»: тумблер и карточка вопроса рядом с плеером.
+  const predictHost = el('div', { className: 'predict-host' });
+  vizPane.insertBefore(predictHost, playerHost);
+
   // Результаты.
   const resultsPanel = new ResultsPanel(bottomWrap);
   resultsPanel.setTabActivationHandler((id) => {
@@ -215,6 +220,7 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
 
   // ---------- Плеер визуализации ----------
   let player: Player;
+  let predictMode: PredictMode | null = null;
   player = new Player({
     host: playerHost,
     renderHost: vizHost,
@@ -225,10 +231,19 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
       if (vizView === 'tree' && currentModel) {
         renderCallTree(treeHost, currentModel, frame?.index ?? 0, (f) => player.goTo(f));
       }
+      predictMode?.onFrame(frame);
     },
     onPlayingChange: () => {
       /* индикация не требуется: иконка плеера меняется сама */
     },
+    canAdvance: (from, to) => predictMode?.canAdvance(from, to) ?? true,
+  });
+
+  predictMode = new PredictMode({
+    host: predictHost,
+    player,
+    getModel: () => currentModel,
+    getSlug: () => problem.slug,
   });
 
   function setVizView(view: VizView): void {
@@ -266,6 +281,7 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
   setViewCleanup(() => {
     window.removeEventListener('resize', onLayout);
     window.removeEventListener('algolab:layout', onLayout);
+    predictMode?.dispose();
     player.dispose();
     editorPanel.dispose();
   });
@@ -354,6 +370,8 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
         if (treeTabBtn.hidden && vizView === 'tree') setVizView('array');
         setVizView(vizView);
         player.loadModel(model);
+        predictMode?.setAvailable(true);
+        predictMode?.onTraceLoaded();
         resultsPanel.setContent('trace', renderTraceTab(player.currentFrame, player.getRecentFrames(8)));
         resultsPanel.setContent('stats', renderStatsTab(res.stats, res.timeMs, `Трассировка · ${model.frames.length} шагов`));
         if (res.traceTruncated || model.truncated) {
@@ -368,6 +386,7 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
         }
       } else {
         player.clear();
+        predictMode?.setAvailable(false);
         currentModel = null;
         treeTabBtn.hidden = true;
         setVizView('array');
@@ -794,6 +813,7 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
 
   function invalidateViz(): void {
     player.clear();
+    predictMode?.setAvailable(false);
     currentModel = null;
     treeTabBtn.hidden = true;
     setVizView('array');
@@ -945,6 +965,7 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
       ['▶ Запустить', 'Выполняет код только на ваших входных данных и показывает возвращаемое значение. Автотесты не запускаются.'],
       ['✔ Проверить', 'Запускает решение на всех тестах задачи (открытых и скрытых) и показывает результат, оценку и разбор ошибок.'],
       ['🎬 Визуализация', 'Выполняет код с трассировкой и показывает каждый шаг: состояние массива, переменные, текущую строку и журнал операций.'],
+      ['🧠 Режим предсказания', 'Останавливает визуализацию перед сравнением, изменением переменной, строкой или возвратом и просит предсказать следующий шаг. Ответ проверяется по фактической трассе.'],
       ['✏ Данные', 'Открывает редактор входных данных (JSON-аргументы метода). Входные данные видны в строке под кнопками.'],
       ['🎲 Массив', 'Подставляет случайный массив в входные данные.'],
       ['↺ Сброс', 'Возвращает код к исходной заготовке.'],

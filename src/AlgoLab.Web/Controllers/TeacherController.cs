@@ -245,6 +245,100 @@ public class TeacherController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Статистика режима «Предскажи следующий шаг»: точность по студентам и задачам,
+    /// сводные срезы и общие метрики. Правильность ответов фиксируется на клиенте
+    /// по фактической трассе, поэтому сервер агрегирует уже проверенные результаты.
+    /// </summary>
+    [HttpGet("predict")]
+    public async Task<IActionResult> Predict()
+    {
+        var attempts = await _db.PredictAttempts
+            .AsNoTracking()
+            .Include(a => a.User)
+            .Include(a => a.Problem)
+            .ToListAsync();
+
+        var rows = attempts
+            .GroupBy(a => (a.UserId, a.ProblemId))
+            .Select(g =>
+            {
+                var total = g.Count();
+                var correct = g.Count(a => a.IsCorrect);
+                var first = g.First();
+                return new PredictStatRowView
+                {
+                    StudentId = first.UserId,
+                    StudentName = first.User?.FullName ?? "?",
+                    ProblemSlug = first.Problem?.Slug ?? "",
+                    ProblemTitle = first.Problem?.Title ?? "",
+                    Total = total,
+                    Correct = correct,
+                    Accuracy = Ratio(correct, total),
+                };
+            })
+            .OrderBy(r => r.StudentName, StringComparer.CurrentCulture)
+            .ThenBy(r => r.ProblemTitle, StringComparer.CurrentCulture)
+            .ToList();
+
+        var byStudent = attempts
+            .GroupBy(a => a.UserId)
+            .Select(g =>
+            {
+                var total = g.Count();
+                var correct = g.Count(a => a.IsCorrect);
+                return new PredictStudentRowView
+                {
+                    StudentId = g.Key,
+                    StudentName = g.First().User?.FullName ?? "?",
+                    Total = total,
+                    Correct = correct,
+                    Accuracy = Ratio(correct, total),
+                };
+            })
+            .OrderBy(r => r.StudentName, StringComparer.CurrentCulture)
+            .ToList();
+
+        var byProblem = attempts
+            .GroupBy(a => a.ProblemId)
+            .Select(g =>
+            {
+                var total = g.Count();
+                var correct = g.Count(a => a.IsCorrect);
+                return new PredictProblemRowView
+                {
+                    ProblemSlug = g.First().Problem?.Slug ?? "",
+                    ProblemTitle = g.First().Problem?.Title ?? "",
+                    Total = total,
+                    Correct = correct,
+                    Accuracy = Ratio(correct, total),
+                };
+            })
+            .OrderBy(r => r.ProblemTitle, StringComparer.CurrentCulture)
+            .ToList();
+
+        var totalAll = attempts.Count;
+        var correctAll = attempts.Count(a => a.IsCorrect);
+
+        return Ok(new TeacherPredictView
+        {
+            Rows = rows,
+            ByStudent = byStudent,
+            ByProblem = byProblem,
+            Totals = new PredictTotalsView
+            {
+                Total = totalAll,
+                Correct = correctAll,
+                Accuracy = Ratio(correctAll, totalAll),
+                StudentCount = attempts.Select(a => a.UserId).Distinct().Count(),
+                ProblemCount = attempts.Select(a => a.ProblemId).Distinct().Count(),
+            },
+        });
+    }
+
+    private static double Ratio(int correct, int total) =>
+        total == 0 ? 0 : Math.Round((double)correct / total, 4, MidpointRounding.AwayFromZero);
+
     /// <summary>Последний сохранённый код студента по задаче (для проверки преподавателем).</summary>
     [HttpGet("students/{id:int}/saved/{slug}")]
     public async Task<IActionResult> SavedCode(int id, string slug)

@@ -42,6 +42,37 @@ namespace AlgoLab.Data.Migrations
                     b.ToTable("Groups");
                 });
 
+            modelBuilder.Entity("AlgoLab.Data.PredictAttempt", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("ProblemId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("QuestionType")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProblemId");
+
+                    b.HasIndex("UserId", "ProblemId");
+
+                    b.ToTable("PredictAttempts");
+                });
+
             modelBuilder.Entity("AlgoLab.Data.Problem", b =>
                 {
                     b.Property<int>("Id")
@@ -352,6 +383,25 @@ namespace AlgoLab.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("AlgoLab.Data.PredictAttempt", b =>
+                {
+                    b.HasOne("AlgoLab.Data.Problem", "Problem")
+                        .WithMany()
+                        .HasForeignKey("ProblemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("AlgoLab.Data.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Problem");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("AlgoLab.Data.SavedSolution", b =>

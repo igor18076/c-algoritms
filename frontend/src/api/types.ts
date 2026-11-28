@@ -202,6 +202,20 @@ export interface ProgressItem {
   attempts: number;
 }
 
+/** Тип вопроса режима «Предскажи следующий шаг» (совпадает с backend QuestionType). */
+export type PredictQuestionType = 'compare' | 'variable' | 'line' | 'return';
+
+/** Счёт студента по задаче в режиме предсказаний. */
+export interface PredictScore {
+  correct: number;
+  total: number;
+}
+
+/** Ответ POST /api/problems/{slug}/predict. */
+export interface PredictResponse {
+  score: PredictScore;
+}
+
 export interface AuthMe {
   role: Role | null;
   fullName: string;

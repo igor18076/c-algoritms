@@ -754,6 +754,86 @@
   font-size: 11px;
 }
 
+/* ---------- Предсказания следующего шага ---------- */
+.teacher-predict {
+  grid-column: 1 / -1;
+}
+.teacher-predict__overall {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.teacher-predict__body {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.teacher-predict__summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+.teacher-predict__stat {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  padding: 10px 12px;
+}
+.teacher-predict__stat-value {
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1.1;
+}
+.teacher-predict__stat-label {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.teacher-predict__tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
+}
+.teacher-predict__table {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--surface);
+}
+.teacher-predict__table-title {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.teacher-predict-table th,
+.teacher-predict-table td {
+  padding: 8px 10px;
+}
+.teacher-predict-table__name {
+  font-weight: 600;
+}
+.teacher-predict-table__slug {
+  font-size: 11px;
+  color: var(--text-3);
+}
+.teacher-predict__acc {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.teacher-predict__table--pairs {
+  display: flex;
+  flex-direction: column;
+  max-height: 340px;
+}
+.teacher-predict__table--pairs .teacher-table-wrap {
+  overflow: auto;
+}
+
 /* ---------- Попытка и защита решения ---------- */
 .teacher-attempt__head {
   display: flex;

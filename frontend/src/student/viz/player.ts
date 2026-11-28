@@ -10,6 +10,11 @@ export interface PlayerOptions {
   mode: 'bars' | 'cells';
   onFrame: (frame: Frame | null) => void;
   onPlayingChange?: (playing: boolean) => void;
+  /**
+   * Ограничитель перехода к следующему кадру (режим «Предскажи следующий шаг»):
+   * возвращает false, чтобы остановить воспроизведение перед кадром `to`.
+   */
+  canAdvance?: (from: number, to: number) => boolean;
 }
 
 const SPEEDS = [
@@ -290,14 +295,29 @@ export class Player {
       this.pause();
       return;
     }
+    if (!this.canAdvanceTo(this.current + 1)) {
+      this.pause();
+      return;
+    }
     this.current++;
     this.emit();
+  }
+
+  /**
+   * Проверяет разрешение на переход к кадру `next`. Используется режимом
+   * предсказаний: он возвращает false, чтобы остановиться перед вопросом.
+   */
+  private canAdvanceTo(next: number): boolean {
+    const guard = this.opts.canAdvance;
+    if (!guard) return true;
+    if (next <= this.current) return true;
+    return guard(this.current, next);
   }
 
   stepForward(): void {
     if (!this.model) return;
     this.pause();
-    if (this.current < this.model.frames.length - 1) {
+    if (this.current < this.model.frames.length - 1 && this.canAdvanceTo(this.current + 1)) {
       this.current++;
       this.emit();
     }

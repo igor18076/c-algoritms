@@ -182,6 +182,50 @@ export interface TeacherActivityView {
   saves: ActivitySavedSolutionView[];
 }
 
+// ---------- Предсказания ----------
+
+/** Строка статистики «студент × задача» режима «Предскажи следующий шаг». */
+export interface PredictStatRowView {
+  studentId: number;
+  studentName: string;
+  problemSlug: string;
+  problemTitle: string;
+  total: number;
+  correct: number;
+  accuracy: number;
+}
+
+export interface PredictStudentRowView {
+  studentId: number;
+  studentName: string;
+  total: number;
+  correct: number;
+  accuracy: number;
+}
+
+export interface PredictProblemRowView {
+  problemSlug: string;
+  problemTitle: string;
+  total: number;
+  correct: number;
+  accuracy: number;
+}
+
+export interface PredictTotalsView {
+  total: number;
+  correct: number;
+  accuracy: number;
+  studentCount: number;
+  problemCount: number;
+}
+
+export interface TeacherPredictView {
+  rows: PredictStatRowView[];
+  byStudent: PredictStudentRowView[];
+  byProblem: PredictProblemRowView[];
+  totals: PredictTotalsView;
+}
+
 export interface SavedCodeView {
   studentId: number;
   studentName: string;
@@ -260,6 +304,9 @@ export const teacherApi = {
   // Активность
   activity(take = 50): Promise<TeacherActivityView> {
     return getJson<TeacherActivityView>(`/api/teacher/activity?take=${encodeURIComponent(take)}`);
+  },
+  predict(): Promise<TeacherPredictView> {
+    return getJson<TeacherPredictView>('/api/teacher/predict');
   },
   savedCode(studentId: number, slug: string): Promise<SavedCodeView> {
     return getJson<SavedCodeView>(`/api/teacher/students/${studentId}/saved/${enc(slug)}`);

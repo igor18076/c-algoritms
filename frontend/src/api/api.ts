@@ -8,6 +8,8 @@ import type {
   LoginResponse,
   ProblemListItem,
   ProblemView,
+  PredictQuestionType,
+  PredictResponse,
   ProgressItem,
   SubmissionListItem,
   SubmissionView,
@@ -51,6 +53,13 @@ export const api = {
   },
   submissions(slug: string): Promise<SubmissionListItem[]> {
     return getJson<SubmissionListItem[]>(`/api/problems/${encodeURIComponent(slug)}/submissions`);
+  },
+  /** Режим «Предскажи следующий шаг»: сохранить результат проверенного ответа. */
+  predict(slug: string, questionType: PredictQuestionType, isCorrect: boolean): Promise<PredictResponse> {
+    return postJson<PredictResponse>(`/api/problems/${encodeURIComponent(slug)}/predict`, {
+      questionType,
+      isCorrect,
+    });
   },
   progress(): Promise<ProgressItem[]> {
     return getJson<ProgressItem[]>('/api/me/progress');

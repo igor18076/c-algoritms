@@ -137,6 +137,59 @@ public class ProblemsController : ControllerBase
         public string Code { get; set; } = "";
     }
 
+    /// <summary>Допустимые типы вопросов режима «Предскажи следующий шаг».</summary>
+    private static readonly HashSet<string> PredictQuestionTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "compare", "variable", "line", "return",
+    };
+
+    public sealed class PredictRequest
+    {
+        public string QuestionType { get; set; } = "";
+        public bool IsCorrect { get; set; }
+    }
+
+    /// <summary>
+    /// Сохранить результат ответа студента в режиме «Предскажи следующий шаг»
+    /// и вернуть накопленный счёт по этой задаче. Правильность ответа проверяется
+    /// на клиенте по фактической трассе; сервер хранит только результат.
+    /// </summary>
+    [HttpPost("problems/{slug}/predict")]
+    [Authorize(Roles = "Student")]
+    public async Task<IActionResult> Predict(string slug, [FromBody] PredictRequest req)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized();
+
+        var p = await _db.Problems.FirstOrDefaultAsync(x => x.Slug == slug && !x.Archived);
+        if (p is null) return NotFound();
+
+        var questionType = (req.QuestionType ?? "").Trim().ToLowerInvariant();
+        if (questionType.Length == 0 || questionType.Length > 40 || !PredictQuestionTypes.Contains(questionType))
+        {
+            return BadRequest(new { error = "Неизвестный тип вопроса предсказания." });
+        }
+
+        _db.PredictAttempts.Add(new PredictAttempt
+        {
+            UserId = userId.Value,
+            ProblemId = p.Id,
+            QuestionType = questionType,
+            IsCorrect = req.IsCorrect,
+        });
+        await _db.SaveChangesAsync();
+
+        var total = await _db.PredictAttempts
+            .CountAsync(a => a.UserId == userId && a.ProblemId == p.Id);
+        var correct = await _db.PredictAttempts
+            .CountAsync(a => a.UserId == userId && a.ProblemId == p.Id && a.IsCorrect);
+
+        return Ok(new PredictResponse
+        {
+            Score = new PredictScoreView { Correct = correct, Total = total },
+        });
+    }
+
     [HttpPost("problems/{slug}/save")]
     public async Task<IActionResult> Save(string slug, [FromBody] SaveRequest req)
     {

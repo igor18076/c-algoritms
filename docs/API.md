@@ -50,6 +50,13 @@
 ### GET /api/me/progress
 `[{ "slug": "linear-search", "status": "Solved", "score": 90, "attempts": 3 }]`.
 
+### POST /api/problems/{slug}/predict
+Режим «Предскажи следующий шаг» (роль `Student`).
+Тело: `{ "questionType": "compare"|"variable"|"line"|"return", "isCorrect": true }`.
+Правильность ответа проверяется на клиенте по фактической трассе; сервер сохраняет
+результат попытки. Ответ — накопленный счёт студента по задаче:
+`{ "score": { "correct": 3, "total": 4 } }`.
+
 ## Анализ эффективности
 
 ### POST /api/benchmark
@@ -74,6 +81,13 @@ CSV (UTF-8 с BOM, разделитель `;`): строки — студент�
 
 ### POST /api/teacher/rating
 Тело: `{ "enabled": true }` — вкл/выкл отображение рейтинга.
+
+### GET /api/teacher/activity
+Последние попытки и сохранения: `{ "submissions": [...], "saves": [...] }`.
+
+### GET /api/teacher/predict
+Агрегированная статистика режима «Предскажи следующий шаг»:
+`{ "rows": [{ "studentId": 1, "studentName": "...", "problemSlug": "linear-search", "problemTitle": "...", "total": 5, "correct": 4, "accuracy": 0.8 }], "byStudent": [...], "byProblem": [...], "totals": { "total": 12, "correct": 9, "accuracy": 0.75, "studentCount": 3, "problemCount": 2 } }`.
 
 ## Справочно (типы)
 - `ExecutionStatus` ∈ `Accepted | WrongAnswer | CompilationError | RuntimeError | TimeLimitExceeded | MemoryLimitExceeded | ConstraintViolation | InternalError`.
