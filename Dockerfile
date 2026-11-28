@@ -1,26 +1,19 @@
 # ============================================================
 #  AlgoLab — платформа для практики алгоритмов на C#
+#  Фронтенд уже собран и закоммичен в src/AlgoLab.Web/wwwroot,
+#  поэтому в образе используется готовый билд — сборка быстрая
+#  (не требует Node/pnpm/vite и не «висит» на Monaco на слабых VM).
 # ============================================================
 
-# --- 1. Сборка фронтенда (Node + pnpm) ---
-FROM node:24-alpine AS frontend
-RUN npm install -g pnpm@9
-WORKDIR /fe
-COPY frontend/package.json frontend/pnpm-lock.yaml* ./
-RUN pnpm install --no-frozen-lockfile
-COPY frontend/ ./
-RUN pnpm build
-
-# --- 2. Сборка backend (.NET 10) ---
+# --- Сборка backend (.NET 10) ---
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY . .
-COPY --from=frontend /src/AlgoLab.Web/wwwroot ./src/AlgoLab.Web/wwwroot
 # Восстанавливаем только веб-проект (тесты в образ не входят).
 RUN dotnet restore src/AlgoLab.Web/AlgoLab.Web.csproj
 RUN dotnet publish src/AlgoLab.Web/AlgoLab.Web.csproj -c Release -o /app/publish --no-restore /p:UseAppHost=false
 
-# --- 3. Рантайм ---
+# --- Рантайм ---
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 RUN mkdir -p /data && chown -R app:app /data /app || true
