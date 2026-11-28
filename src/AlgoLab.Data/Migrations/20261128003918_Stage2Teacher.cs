@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
@@ -23,6 +23,9 @@ namespace AlgoLab.Data.Migrations
                 type: "INTEGER",
                 nullable: false,
                 defaultValue: false);
+
+            // До появления признака обязательности все задачи занятия считались обязательными.
+            migrationBuilder.Sql("UPDATE \"SessionProblems\" SET \"IsMandatory\" = 1;");
 
             migrationBuilder.AddColumn<bool>(
                 name: "Archived",

@@ -268,6 +268,8 @@ public class TeacherTests : IClassFixture<TeacherApiFactory>
         var editorAfterUpdate = await teacher.GetFromJsonAsync<JsonElement>("/api/teacher/problems");
         Assert.True(ContainsSlug(editorAfterUpdate, "custom-echo-task-v2"));
         Assert.False(ContainsSlug(editorAfterUpdate, "custom-echo-task"));
+        var updatedItem = editorAfterUpdate.EnumerateArray().First(p => p.GetProperty("slug").GetString() == "custom-echo-task-v2");
+        Assert.Equal(2, updatedItem.GetProperty("tests").GetArrayLength()); // тесты заменены, а не добавлены повторно
 
         // Архивация: студент больше не видит задание.
         var archive = await teacher.PostAsJsonAsync("/api/teacher/problems/custom-echo-task-v2/archive", new { archived = true });

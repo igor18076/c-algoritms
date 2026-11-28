@@ -1,10 +1,13 @@
-// SVG-рендер визуализации: вертикальные столбцы (bars) или ячейки (cells).
-import type { Frame, HighlightRole } from './traceModel';
+// Визуализация массива: горизонтальные ячейки (cells) и анимированные столбцы (bars).
+// DOM-элементы пересоздаются на каждый кадр, но геометрия «старых» элементов
+// запоминается и применяется перед новой — за счёт CSS-transition элементы
+// плавно переезжают на новые позиции (обмены, сортировки).
+import type { Frame, HighlightRole, Pointer } from './traceModel';
 
 export const ROLE_COLOR: Record<HighlightRole, string> = {
   read: '#eab308',
   write: '#ef4444',
-  compare: '#eab308',
+  compare: '#f59e0b',
   pivot: '#8b5cf6',
   sorted: '#22c55e',
   excluded: '#9ca3af',
@@ -16,234 +19,416 @@ export const ROLE_LABEL: Record<HighlightRole, string> = {
   compare: 'сравнивается',
   pivot: 'опорный',
   sorted: 'на месте',
-  excluded: 'исключён',
+  excluded: 'вне диапазона',
 };
 
-const DEFAULT_COLOR = '#3b82f6';
+const POINTER_META: Record<Pointer['role'], { label: string; className: string }> = {
+  left: { label: 'left', className: 'viz-pointer--left' },
+  mid: { label: 'mid', className: 'viz-pointer--mid' },
+  right: { label: 'right', className: 'viz-pointer--right' },
+};
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
+interface ItemGeometry {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rectY?: number;
+  rectH?: number;
+  labelY?: number;
+}
 
-export function renderViz(
-  container: HTMLElement,
-  frame: Frame | null,
-  mode: 'bars' | 'cells',
-): void {
-  while (container.firstChild) container.removeChild(container.firstChild);
+interface PointerGeometry {
+  x: number;
+  y: number;
+}
+
+interface VizPrev {
+  mode: 'bars' | 'cells';
+  items: Map<number, ItemGeometry>;
+  pointers: Map<string, PointerGeometry>;
+}
+
+const prevByContainer = new WeakMap<HTMLElement, VizPrev>();
+
+interface ItemParts {
+  root: HTMLElement;
+  rect: HTMLElement;
+  value: HTMLElement;
+  roleLabel?: HTMLElement;
+}
+
+export function renderViz(container: HTMLElement, frame: Frame | null, mode: 'bars' | 'cells'): void {
+  const width = Math.max(container.clientWidth, 60);
+  const height = Math.max(container.clientHeight, 60);
 
   if (!frame) {
-    container.appendChild(emptyState('Нет данных трассировки.\nНажмите «Запустить визуализацию».'));
+    prevByContainer.delete(container);
+    container.replaceChildren(emptyState('Нет данных трассировки.\nНажмите «🎬 Визуализировать», чтобы увидеть выполнение кода по шагам.', '📊'));
     return;
   }
 
   const array = frame.array;
   if (!array || array.length === 0) {
-    container.appendChild(emptyState('Массив пуст.'));
+    prevByContainer.delete(container);
+    container.replaceChildren(emptyState('Массив пуст — визуализировать нечего.\nПроверьте входные данные (кнопка «Данные»).', '🫙'));
     return;
   }
 
-  // Защита от чрезмерно больших массивов в визуализации.
   if (array.length > 500) {
-    container.appendChild(emptyState(`Массив из ${array.length} элементов слишком велик для визуализации.\nУменьшите размер входных данных.`));
+    prevByContainer.delete(container);
+    container.replaceChildren(
+      emptyState(`Массив из ${array.length} элементов слишком велик для визуализации.\nУменьшите входные данные, чтобы увидеть шаги.`, '🔍'),
+    );
     return;
   }
 
-  const width = Math.max(container.clientWidth, 40);
-  const height = Math.max(container.clientHeight, 40);
+  const prev = prevByContainer.get(container);
+  const stage = document.createElement('div');
+  stage.className = 'viz-stage';
 
   if (mode === 'cells') {
-    container.appendChild(renderCells(array, frame.highlights, width, height));
+    renderCells(stage, array, frame, width, height, prev?.mode === 'cells' ? prev : null);
   } else {
-    container.appendChild(renderBars(array, frame.highlights, width, height));
-  }
-}
-
-function emptyState(text: string): HTMLElement {
-  const div = document.createElement('div');
-  div.className = 'viz-empty';
-  const icon = document.createElement('div');
-  icon.className = 'viz-empty__icon';
-  icon.textContent = '📊';
-  const p = document.createElement('div');
-  p.className = 'viz-empty__text';
-  p.style.whiteSpace = 'pre-line';
-  p.textContent = text;
-  div.appendChild(icon);
-  div.appendChild(p);
-  return div;
-}
-
-function renderBars(
-  array: number[],
-  highlights: { index: number; role: HighlightRole }[],
-  width: number,
-  height: number,
-): SVGSVGElement {
-  const svg = createSvg(width, height);
-  const n = array.length;
-  const padX = 12;
-  const padTop = 26;
-  const padBottom = 44;
-  const innerW = width - padX * 2;
-  const innerH = height - padTop - padBottom;
-
-  const maxVal = Math.max(1, ...array.map((v) => Math.abs(v)));
-  const minVal = Math.min(0, ...array);
-  const span = Math.max(maxVal - minVal, 1);
-
-  const barW = Math.max(2, innerW / n);
-  const gap = n > 30 ? 0 : Math.min(3, barW * 0.18);
-  const step = innerW / n;
-  const roleMap = new Map(highlights.map((h) => [h.index, h.role]));
-
-  const showValues = n <= 30;
-
-  for (let i = 0; i < n; i++) {
-    const v = array[i];
-    const role = roleMap.get(i);
-    const color = role ? ROLE_COLOR[role] : DEFAULT_COLOR;
-
-    // Нормализуем высоту относительно 0.
-    const h = (Math.abs(v) / span) * innerH;
-    const y0 = padTop + ((maxVal - Math.max(v, 0)) / span) * innerH;
-    const x = padX + i * step;
-
-    const rect = document.createElementNS(SVG_NS, 'rect');
-    rect.setAttribute('x', String(x + gap / 2));
-    rect.setAttribute('y', String(y0));
-    rect.setAttribute('width', String(Math.max(1, step - gap)));
-    rect.setAttribute('height', String(Math.max(1, h)));
-    rect.setAttribute('rx', String(Math.min(3, step / 2)));
-    rect.setAttribute('fill', color);
-    if (role) {
-      rect.setAttribute('stroke', darken(color));
-      rect.setAttribute('stroke-width', '1.5');
-    }
-    rect.setAttribute('data-index', String(i));
-    svg.appendChild(rect);
-
-    if (showValues) {
-      const text = document.createElementNS(SVG_NS, 'text');
-      text.setAttribute('x', String(x + step / 2));
-      text.setAttribute('y', String(y0 - 5));
-      text.setAttribute('text-anchor', 'middle');
-      text.setAttribute('font-size', n > 16 ? '9' : '11');
-      text.setAttribute('fill', role ? color : 'currentColor');
-      text.setAttribute('class', 'viz-value');
-      text.textContent = String(v);
-      svg.appendChild(text);
-    }
-
-    // Подпись роли (только для выделенных, если достаточно места).
-    if (role && n <= 24) {
-      const label = document.createElementNS(SVG_NS, 'text');
-      label.setAttribute('x', String(x + step / 2));
-      label.setAttribute('y', String(height - padBottom + 14));
-      label.setAttribute('text-anchor', 'middle');
-      label.setAttribute('font-size', '8.5');
-      label.setAttribute('fill', color);
-      label.textContent = ROLE_LABEL[role];
-      svg.appendChild(label);
-    }
+    renderBars(stage, array, frame, width, height, prev?.mode === 'bars' ? prev : null);
   }
 
-  // Индексная подпись.
-  if (n <= 24) {
-    for (let i = 0; i < n; i++) {
-      const idx = document.createElementNS(SVG_NS, 'text');
-      idx.setAttribute('x', String(padX + i * step + step / 2));
-      idx.setAttribute('y', String(height - padBottom + 28));
-      idx.setAttribute('text-anchor', 'middle');
-      idx.setAttribute('font-size', '8');
-      idx.setAttribute('fill', 'var(--text-3)');
-      idx.textContent = String(i);
-      svg.appendChild(idx);
-    }
-  }
+  container.replaceChildren(stage);
 
-  return svg;
+  // Запоминаем целевую геометрию для следующей анимации.
+  const next: VizPrev = { mode, items: new Map(), pointers: new Map() };
+  stage.querySelectorAll<HTMLElement>('[data-viz-key]').forEach((el) => {
+    const key = Number(el.dataset.vizKey);
+    next.items.set(key, {
+      x: parseFloat(el.dataset.tx ?? '0'),
+      y: parseFloat(el.dataset.ty ?? '0'),
+      w: parseFloat(el.dataset.tw ?? '0'),
+      h: parseFloat(el.dataset.th ?? '0'),
+      rectY: el.dataset.rectY != null ? parseFloat(el.dataset.rectY) : undefined,
+      rectH: el.dataset.rectH != null ? parseFloat(el.dataset.rectH) : undefined,
+      labelY: el.dataset.labelY != null ? parseFloat(el.dataset.labelY) : undefined,
+    });
+  });
+  stage.querySelectorAll<HTMLElement>('[data-viz-pointer]').forEach((el) => {
+    next.pointers.set(el.dataset.vizPointer!, {
+      x: parseFloat(el.dataset.tx ?? '0'),
+      y: parseFloat(el.dataset.ty ?? '0'),
+    });
+  });
+  prevByContainer.set(container, next);
+
+  // Запускаем переход: стартовая геометрия уже применена, форсируем reflow
+  // и выставляем конечную — CSS анимирует изменение.
+  void stage.offsetWidth;
+  requestAnimationFrame(() => {
+    if (!stage.isConnected) return;
+    stage.querySelectorAll<HTMLElement>('[data-viz-key][data-final]').forEach((el) => {
+      el.style.transform = `translate(${el.dataset.tx}px, ${el.dataset.ty}px)`;
+      el.style.width = `${el.dataset.tw}px`;
+      el.style.height = `${el.dataset.th}px`;
+      el.style.opacity = '1';
+      delete el.dataset.final;
+    });
+    stage.querySelectorAll<HTMLElement>('[data-viz-pointer][data-final]').forEach((el) => {
+      el.style.transform = `translate(${el.dataset.tx}px, ${el.dataset.ty}px)`;
+      el.style.opacity = '1';
+      delete el.dataset.final;
+    });
+    stage.querySelectorAll<HTMLElement>('[data-viz-bar][data-final]').forEach((el) => {
+      el.style.top = `${el.dataset.ty}px`;
+      el.style.height = `${el.dataset.th}px`;
+      delete el.dataset.final;
+    });
+    stage.querySelectorAll<HTMLElement>('[data-viz-value][data-final]').forEach((el) => {
+      el.style.top = `${el.dataset.ty}px`;
+      delete el.dataset.final;
+    });
+  });
 }
+
+// ---------- Ячейки ----------
 
 function renderCells(
+  stage: HTMLElement,
   array: number[],
-  highlights: { index: number; role: HighlightRole }[],
+  frame: Frame,
   width: number,
   height: number,
-): SVGSVGElement {
-  const svg = createSvg(width, height);
+  prev: VizPrev | null,
+): void {
   const n = array.length;
-  const roleMap = new Map(highlights.map((h) => [h.index, h.role]));
+  const gap = n > 18 ? 4 : 8;
+  const maxCell = 58;
+  const minCell = 22;
+  const topSpace = 34; // указатели
+  const bottomSpace = 34; // индексы + роли
 
-  const cols = Math.max(1, Math.min(n, Math.floor(width / 58)));
+  // Одна горизонтальная строка для небольших массивов, иначе — сетка.
+  let cols = n;
+  if (n > 14 || n * (minCell + gap) - gap > width - 24) {
+    cols = Math.max(1, Math.min(n, Math.floor((width - 24 + gap) / (minCell + gap))));
+  }
   const rows = Math.ceil(n / cols);
-  const cellSize = Math.min(48, Math.floor((width - 20) / cols));
-  const gap = 6;
-  const totalW = cols * (cellSize + gap) - gap;
-  const totalH = rows * (cellSize + gap) - gap;
-  const startX = Math.max(10, (width - totalW) / 2);
-  const startY = Math.max(10, (height - totalH) / 2);
+  const cell = Math.max(minCell, Math.min(maxCell, Math.floor((width - 24 - gap * (cols - 1)) / cols)));
+  const totalW = cols * cell + (cols - 1) * gap;
+  const totalH = rows * cell + (rows - 1) * gap;
+  const startX = Math.max(12, (width - totalW) / 2);
+  const startY = Math.max(topSpace, (height - totalH) / 2 + 4);
+
+  const roleMap = new Map(frame.highlights.map((h) => [h.index, h.role]));
+
+  const indexEls: HTMLElement[] = [];
+  const roleEls: (HTMLElement | null)[] = [];
 
   for (let i = 0; i < n; i++) {
     const r = Math.floor(i / cols);
     const c = i % cols;
-    const x = startX + c * (cellSize + gap);
-    const y = startY + r * (cellSize + gap);
+    const x = startX + c * (cell + gap);
+    const y = startY + r * (cell + gap);
     const role = roleMap.get(i);
-    const color = role ? ROLE_COLOR[role] : DEFAULT_COLOR;
+    const key = frame.ids[i] ?? i;
 
-    const rect = document.createElementNS(SVG_NS, 'rect');
-    rect.setAttribute('x', String(x));
-    rect.setAttribute('y', String(y));
-    rect.setAttribute('width', String(cellSize));
-    rect.setAttribute('height', String(cellSize));
-    rect.setAttribute('rx', '7');
-    rect.setAttribute('fill', color);
-    rect.setAttribute('stroke', darken(color));
-    rect.setAttribute('stroke-width', role ? '2' : '1');
-    svg.appendChild(rect);
+    const root = element('div', 'viz-cell');
+    root.dataset.vizKey = String(key);
+    root.dataset.tx = String(x);
+    root.dataset.ty = String(y);
+    root.dataset.tw = String(cell);
+    root.dataset.th = String(cell);
+    applyRoleClass(root, role);
 
-    const val = document.createElementNS(SVG_NS, 'text');
-    val.setAttribute('x', String(x + cellSize / 2));
-    val.setAttribute('y', String(y + cellSize / 2 + 4));
-    val.setAttribute('text-anchor', 'middle');
-    val.setAttribute('font-size', cellSize > 30 ? '13' : '10');
-    val.setAttribute('font-weight', '700');
-    val.setAttribute('fill', '#ffffff');
-    val.textContent = String(array[i]);
-    svg.appendChild(val);
+    const value = element('span', 'viz-cell__value');
+    value.textContent = String(array[i]);
+    value.style.fontSize = `${Math.max(9, Math.min(16, Math.round(cell * 0.32)))}px`;
+    root.appendChild(value);
 
-    if (role) {
-      const label = document.createElementNS(SVG_NS, 'text');
-      label.setAttribute('x', String(x + cellSize / 2));
-      label.setAttribute('y', String(y + cellSize + 11));
-      label.setAttribute('text-anchor', 'middle');
-      label.setAttribute('font-size', '8.5');
-      label.setAttribute('fill', color);
-      label.textContent = ROLE_LABEL[role];
-      svg.appendChild(label);
+    // Плавный старт из прошлой позиции, если элемент уже был на экране.
+    const old = prev?.items.get(key);
+    if (old) {
+      root.style.transform = `translate(${old.x}px, ${old.y}px)`;
+      root.style.width = `${old.w}px`;
+      root.style.height = `${old.h}px`;
+      root.dataset.final = '1';
+    } else {
+      root.classList.add('viz-item--enter');
+      root.style.transform = `translate(${x}px, ${y}px)`;
+      root.style.width = `${cell}px`;
+      root.style.height = `${cell}px`;
     }
+    stage.appendChild(root);
+
+    const idx = element('div', 'viz-index');
+    idx.textContent = String(i);
+    idx.style.left = `${x + cell / 2}px`;
+    idx.style.top = `${y + cell + 4}px`;
+    stage.appendChild(idx);
+    indexEls.push(idx);
+
+    const roleEl = role && n <= 20 ? roleTag(role) : null;
+    if (roleEl) {
+      roleEl.style.left = `${x + cell / 2}px`;
+      roleEl.style.top = `${y + cell + 17}px`;
+      stage.appendChild(roleEl);
+    }
+    roleEls.push(roleEl);
   }
 
-  return svg;
+  void indexEls;
+  void roleEls;
+
+  // Указатели left/mid/right — только если они есть в фактической трассе.
+  const stack = new Map<number, number>();
+  for (const p of frame.pointers) {
+    if (p.index < 0 || p.index >= n) continue;
+    const row = Math.floor(p.index / cols);
+    const col = p.index % cols;
+    const x = startX + col * (cell + gap) + cell / 2;
+    const level = stack.get(p.index) ?? 0;
+    stack.set(p.index, level + 1);
+    const y = startY + row * (cell + gap) - 8 - level * 20;
+
+    const meta = POINTER_META[p.role];
+    const el = element('div', `viz-pointer ${meta.className}`);
+    el.dataset.vizPointer = `${p.role}:${p.name}`;
+    el.dataset.tx = String(x);
+    el.dataset.ty = String(y);
+    el.textContent = p.name;
+    el.title = `${p.name} = ${p.index}`;
+    const old = prev?.pointers.get(el.dataset.vizPointer);
+    if (old) {
+      el.style.transform = `translate(${old.x}px, ${old.y}px)`;
+      el.dataset.final = '1';
+    } else {
+      el.style.transform = `translate(${x}px, ${y}px)`;
+      el.style.opacity = '1';
+    }
+    stage.appendChild(el);
+  }
 }
 
-function createSvg(width: number, height: number): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('width', '100%');
-  svg.setAttribute('height', '100%');
-  svg.setAttribute('viewBox', `0 0 ${Math.max(1, width)} ${Math.max(1, height)}`);
-  svg.style.display = 'block';
-  return svg;
+// ---------- Столбцы ----------
+
+function renderBars(
+  stage: HTMLElement,
+  array: number[],
+  frame: Frame,
+  width: number,
+  height: number,
+  prev: VizPrev | null,
+): void {
+  const n = array.length;
+  const padX = 16;
+  const padTop = 28;
+  const padBottom = n <= 24 ? 52 : 34;
+  const innerW = Math.max(20, width - padX * 2);
+  const innerH = Math.max(30, height - padTop - padBottom);
+
+  const maxV0 = Math.max(0, ...array);
+  const minV = Math.min(0, ...array);
+  const maxV = maxV0 === 0 && minV === 0 ? 1 : maxV0;
+  const span = Math.max(maxV - minV, 1);
+  const baselineY = padTop + (maxV / span) * innerH;
+
+  const step = innerW / n;
+  const gap = n > 40 ? 1 : Math.min(6, step * 0.22);
+  const barW = Math.max(2, step - gap);
+  const showValues = n <= 30;
+  const showRole = n <= 22;
+  const roleMap = new Map(frame.highlights.map((h) => [h.index, h.role]));
+
+  if (minV < 0 && maxV > 0) {
+    const zero = element('div', 'viz-zero');
+    zero.style.top = `${baselineY}px`;
+    zero.style.left = `${padX}px`;
+    zero.style.width = `${innerW}px`;
+    stage.appendChild(zero);
+  }
+
+  for (let i = 0; i < n; i++) {
+    const v = array[i];
+    const role = roleMap.get(i);
+    const key = frame.ids[i] ?? i;
+    const barH = Math.max(1, (Math.abs(v) / span) * innerH);
+    const barY = v >= 0 ? baselineY - barH : baselineY;
+    const x = padX + i * step + (step - barW) / 2;
+    const labelY = v >= 0
+      ? Math.max(padTop - 4, barY - 17)
+      : Math.min(height - padBottom - 8, barY + barH + 3);
+
+    const root = element('div', 'viz-bar');
+    root.dataset.vizKey = String(key);
+    root.dataset.tx = String(x);
+    root.dataset.ty = '0';
+    root.dataset.tw = String(barW);
+    root.dataset.th = '0';
+    root.dataset.rectY = String(barY);
+    root.dataset.rectH = String(barH);
+    root.dataset.labelY = String(labelY);
+
+    const rect = element('div', 'viz-bar__rect');
+    if (role) rect.classList.add(`viz-role--${role}`);
+    rect.dataset.vizBar = '1';
+    rect.dataset.ty = String(barY);
+    rect.dataset.th = String(barH);
+    rect.style.left = '0';
+    rect.style.width = `${barW}px`;
+
+    const label = element('div', 'viz-bar__value');
+    label.dataset.vizValue = '1';
+    label.dataset.ty = String(labelY);
+    if (!showValues) label.style.display = 'none';
+    label.textContent = String(v);
+
+    root.append(rect, label);
+
+    const old = prev?.items.get(key);
+    if (old) {
+      root.style.transform = `translate(${old.x}px, 0px)`;
+      root.classList.add('viz-bar--animate');
+      root.dataset.final = '1';
+      // Стартовая геометрия самих частей для плавного перехода.
+      if (typeof old.rectY === 'number') {
+        rect.style.top = `${old.rectY}px`;
+        rect.style.height = `${old.rectH ?? 1}px`;
+        rect.dataset.final = '1';
+        label.style.top = `${old.labelY ?? labelY}px`;
+        label.dataset.final = '1';
+      }
+    } else {
+      root.style.transform = `translate(${x}px, 0px)`;
+      root.classList.add('viz-item--enter');
+      rect.style.top = `${barY}px`;
+      rect.style.height = `${barH}px`;
+      label.style.top = `${labelY}px`;
+    }
+
+    root.style.left = '0';
+    root.style.top = '0';
+    root.style.width = `${barW}px`;
+    root.style.height = '0';
+    stage.appendChild(root);
+
+    const idx = element('div', 'viz-index');
+    idx.textContent = String(i);
+    idx.style.left = `${x + barW / 2}px`;
+    idx.style.top = `${height - padBottom + 8}px`;
+    stage.appendChild(idx);
+
+    if (role && showRole) {
+      const roleEl = roleTag(role);
+      roleEl.style.left = `${x + barW / 2}px`;
+      roleEl.style.top = `${height - padBottom + 24}px`;
+      stage.appendChild(roleEl);
+    }
+  }
 }
 
-function darken(hex: string): string {
-  // Простое затемнение для контрастной обводки.
-  const map: Record<string, string> = {
-    '#3b82f6': '#2563eb',
-    '#eab308': '#ca8a04',
-    '#ef4444': '#dc2626',
-    '#8b5cf6': '#7c3aed',
-    '#22c55e': '#16a34a',
-    '#9ca3af': '#6b7280',
-  };
-  return map[hex] ?? hex;
+// ---------- Общие ----------
+
+function roleTag(role: HighlightRole): HTMLElement {
+  const tag = element('div', 'viz-role-tag');
+  tag.textContent = ROLE_LABEL[role];
+  tag.dataset.role = role;
+  return tag;
+}
+
+function applyRoleClass(el: HTMLElement, role: HighlightRole | undefined): void {
+  el.dataset.role = role ?? 'default';
+  if (role) el.classList.add(`viz-role--${role}`);
+}
+
+function emptyState(text: string, icon = '📊'): HTMLElement {
+  const div = element('div', 'viz-empty');
+  const iconEl = element('div', 'viz-empty__icon');
+  iconEl.textContent = icon;
+  const p = element('div', 'viz-empty__text');
+  p.style.whiteSpace = 'pre-line';
+  p.textContent = text;
+  div.append(iconEl, p);
+  return div;
+}
+
+function element(tag: string, className: string): HTMLElement {
+  const el = document.createElement(tag);
+  el.className = className;
+  return el;
+}
+
+export function renderLegend(host: HTMLElement): void {
+  const legend = element('div', 'viz-legend');
+  const entries: [HighlightRole | 'default', string][] = [
+    ['read', 'чтение'],
+    ['compare', 'сравнение'],
+    ['write', 'запись'],
+    ['pivot', 'опорный'],
+    ['sorted', 'на месте'],
+    ['excluded', 'вне диапазона'],
+  ];
+  for (const [role, text] of entries) {
+    const item = element('span', 'viz-legend__item');
+    const dot = element('span', 'viz-legend__dot');
+    dot.dataset.role = role;
+    item.append(dot, document.createTextNode(text));
+    legend.appendChild(item);
+  }
+  host.appendChild(legend);
 }
