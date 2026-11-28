@@ -54,6 +54,10 @@ export const api = {
   submissions(slug: string): Promise<SubmissionListItem[]> {
     return getJson<SubmissionListItem[]>(`/api/problems/${encodeURIComponent(slug)}/submissions`);
   },
+  /** Индивидуальный воспроизводимый набор входных данных для студента. */
+  individualInput(slug: string): Promise<{ inputJson: string }> {
+    return getJson<{ inputJson: string }>(`/api/problems/${encodeURIComponent(slug)}/individual-input`);
+  },
   /** Режим «Предскажи следующий шаг»: сохранить результат проверенного ответа. */
   predict(slug: string, questionType: PredictQuestionType, isCorrect: boolean): Promise<PredictResponse> {
     return postJson<PredictResponse>(`/api/problems/${encodeURIComponent(slug)}/predict`, {

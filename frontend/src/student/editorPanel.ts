@@ -10,6 +10,7 @@ export interface EditorActions {
   onCheck: () => void;
   onTrace: () => void;
   onEditInput: () => void;
+  onIndividualInput: () => void;
   onRandomArray: () => void;
   onResetCode: () => void;
   onNextProblem: () => void;
@@ -76,6 +77,7 @@ export class EditorPanel {
     // Вторая строка: входные данные и вспомогательные действия.
     const subbar = el('div', { className: 'editor-subbar' });
     const dataBtn = subBtn('✏', 'Данные', actions.onEditInput, 'Изменить входные данные (JSON-аргументы метода)');
+    const individualBtn = subBtn('🧑', 'Мой набор', actions.onIndividualInput, 'Загрузить ваш индивидуальный (воспроизводимый) набор входных данных');
     this.inputPreview = el('button', { className: 'input-preview', type: 'button', title: 'Входные данные' });
     this.inputPreview.addEventListener('click', actions.onEditInput);
     const randomBtn = iconBtn('🎲', 'Сгенерировать случайный массив в входных данных', actions.onRandomArray, 'btn--ghost btn--sm');
@@ -83,8 +85,8 @@ export class EditorPanel {
     this.nextBtn = subBtn('→', 'Далее', actions.onNextProblem, 'Перейти к следующей задаче');
     const helpBtn = iconBtn('?', 'Как работать с редактором и кнопками', actions.onHelp, 'btn--ghost btn--icon');
 
-    subbar.append(dataBtn, this.inputPreview, randomBtn, resetBtn, this.nextBtn, el('span', { className: 'spacer' }), helpBtn);
-    this.secondaryButtons = [dataBtn, randomBtn, resetBtn, this.nextBtn];
+    subbar.append(dataBtn, individualBtn, this.inputPreview, randomBtn, resetBtn, this.nextBtn, el('span', { className: 'spacer' }), helpBtn);
+    this.secondaryButtons = [dataBtn, individualBtn, randomBtn, resetBtn, this.nextBtn];
     this.pane.appendChild(subbar);
 
     this.host = el('div', { className: 'editor-host' });

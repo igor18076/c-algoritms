@@ -166,6 +166,7 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
     onCheck: () => void checkSolution(),
     onTrace: () => void traceCode(),
     onEditInput: () => editInput(),
+    onIndividualInput: () => individualInput(),
     onRandomArray: () => randomArray(),
     onResetCode: () => resetCode(),
     onNextProblem: () => nextProblem(),
@@ -865,6 +866,23 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
     setInput(randomArrayInput(problem, inputJson, size), `Сгенерирован случайный массив из ${size} элементов. Запустите код или визуализацию.`);
   }
 
+  // Индивидуальный воспроизводимый набор входных данных (одинаковый при повторной загрузке).
+  function individualInput(): void {
+    void (async () => {
+      try {
+        const res = await api.individualInput(problem.slug);
+        const v = validateInputJson(res.inputJson);
+        if (!v.ok) {
+          toast(v.error ?? 'Некорректный JSON.', 'error');
+          return;
+        }
+        setInput(v.json!, 'Загружен ваш индивидуальный набор данных. Запустите код или визуализацию.');
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Не удалось загрузить индивидуальный набор.', 'error');
+      }
+    })();
+  }
+
   function resetCode(): void {
     void (async () => {
       const ok = await confirmModal('Сброс кода', 'Вернуть код к исходной заготовке? Текущие изменения будут потеряны (автосохранение перезапишет сохранённый код).', 'Сбросить', 'danger');
@@ -967,6 +985,7 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
       ['🎬 Визуализация', 'Выполняет код с трассировкой и показывает каждый шаг: состояние массива, переменные, текущую строку и журнал операций.'],
       ['🧠 Режим предсказания', 'Останавливает визуализацию перед сравнением, изменением переменной, строкой или возвратом и просит предсказать следующий шаг. Ответ проверяется по фактической трассе.'],
       ['✏ Данные', 'Открывает редактор входных данных (JSON-аргументы метода). Входные данные видны в строке под кнопками.'],
+      ['🧑 Мой набор', 'Загружает ваш индивидуальный (воспроизводимый) набор входных данных — одинаковый при повторных загрузках.'],
       ['🎲 Массив', 'Подставляет случайный массив в входные данные.'],
       ['↺ Сброс', 'Возвращает код к исходной заготовке.'],
       ['Далее →', 'Переход к следующей задаче списка.'],
