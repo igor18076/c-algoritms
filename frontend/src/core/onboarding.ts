@@ -61,21 +61,23 @@ export function startOnboarding(scope: string, steps: OnboardingStep[]): void {
       const tip = el('div', { className: 'onboard-tip', role: 'dialog', 'aria-label': step.title });
       const head = el('div', { className: 'onboard-tip__head' });
       head.appendChild(el('span', { className: 'onboard-tip__step', text: `Шаг ${i + 1} из ${steps.length}` }));
-      head.appendChild(el('button', { className: 'onboard-tip__close', text: 'Пропустить' }));
-      head.querySelector('button')!.addEventListener('click', finish);
+      const skip = el('button', { className: 'onboard-tip__close', type: 'button', text: 'Пропустить' });
+      skip.addEventListener('click', finish);
+      head.appendChild(skip);
       tip.appendChild(head);
       tip.appendChild(el('h4', { className: 'onboard-tip__title', text: step.title }));
       tip.appendChild(el('p', { className: 'onboard-tip__text', text: step.text }));
 
       const nav = el('div', { className: 'onboard-tip__nav' });
       if (i > 0) {
-        const back = el('button', { className: 'btn btn--ghost btn--sm', text: '← Назад' });
+        const back = el('button', { className: 'btn btn--ghost btn--sm', text: '← Назад', type: 'button' });
         back.addEventListener('click', () => show(i - 1));
         nav.appendChild(back);
       }
       const next = el('button', {
         className: 'btn btn--primary btn--sm',
         text: i === steps.length - 1 ? 'Готово' : 'Далее →',
+        type: 'button',
       });
       next.addEventListener('click', () => (i === steps.length - 1 ? finish() : show(i + 1)));
       nav.appendChild(next);
@@ -83,7 +85,7 @@ export function startOnboarding(scope: string, steps: OnboardingStep[]): void {
 
       document.body.appendChild(tip);
       current = tip;
-      positionTip(tip, target);
+      positionTip(tip);
       target.setAttribute('data-onboard-active', 'true');
     };
 
@@ -107,26 +109,16 @@ function dismissTipOnly(): void {
   }
 }
 
-function positionTip(tip: HTMLElement, target: HTMLElement): void {
-  const tRect = target.getBoundingClientRect();
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-
-  // Пытаемся разместить справа, иначе снизу.
-  let left = tRect.right + 12;
-  let top = tRect.top;
-  tip.style.left = `${left}px`;
-  tip.style.top = `${top}px`;
-
-  const rect = tip.getBoundingClientRect();
-  if (left + rect.width > vw - 12) {
-    left = Math.max(12, tRect.left - rect.width - 12);
-    tip.style.left = `${left}px`;
-  }
-  if (top + rect.height > vh - 12) {
-    top = Math.max(12, vh - rect.height - 12);
-    tip.style.top = `${top}px`;
-  }
+function positionTip(tip: HTMLElement): void {
+  // Тултип знакомства не должен перекрывать кнопки действий, поэтому
+  // размещаем его по центру над нижней панелью результатов.
+  const bottomPane = document.querySelector<HTMLElement>('.workspace__bottom');
+  const bottomOffset = bottomPane ? bottomPane.getBoundingClientRect().height + 24 : 24;
+  tip.style.left = '50%';
+  tip.style.bottom = `${Math.max(16, bottomOffset)}px`;
+  tip.style.top = 'auto';
+  tip.style.transform = 'translateX(-50%)';
+  tip.style.maxWidth = 'min(360px, calc(100vw - 32px))';
 }
 
 export { active as onboardingActive };

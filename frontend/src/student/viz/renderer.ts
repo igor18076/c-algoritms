@@ -178,7 +178,6 @@ function renderCells(
   const roleMap = new Map(frame.highlights.map((h) => [h.index, h.role]));
 
   const indexEls: HTMLElement[] = [];
-  const roleEls: (HTMLElement | null)[] = [];
 
   for (let i = 0; i < n; i++) {
     const r = Math.floor(i / cols);
@@ -195,6 +194,9 @@ function renderCells(
     root.dataset.tw = String(cell);
     root.dataset.th = String(cell);
     applyRoleClass(root, role);
+    root.title = role
+      ? `array[${i}] = ${array[i]} — ${ROLE_LABEL[role]}`
+      : `array[${i}] = ${array[i]}`;
 
     const value = element('span', 'viz-cell__value');
     value.textContent = String(array[i]);
@@ -222,18 +224,9 @@ function renderCells(
     idx.style.top = `${y + cell + 4}px`;
     stage.appendChild(idx);
     indexEls.push(idx);
-
-    const roleEl = role && n <= 20 ? roleTag(role) : null;
-    if (roleEl) {
-      roleEl.style.left = `${x + cell / 2}px`;
-      roleEl.style.top = `${y + cell + 17}px`;
-      stage.appendChild(roleEl);
-    }
-    roleEls.push(roleEl);
   }
 
   void indexEls;
-  void roleEls;
 
   // Указатели left/mid/right — только если они есть в фактической трассе.
   const stack = new Map<number, number>();
@@ -292,10 +285,10 @@ function renderBars(
   const gap = n > 40 ? 1 : Math.min(6, step * 0.22);
   const barW = Math.max(2, step - gap);
   const showValues = n <= 30;
-  const showRole = n <= 22;
+  const showRoleText = n <= 8;
   const roleMap = new Map(frame.highlights.map((h) => [h.index, h.role]));
 
-  if (minV < 0 && maxV > 0) {
+  if (minV < 0) {
     const zero = element('div', 'viz-zero');
     zero.style.top = `${baselineY}px`;
     zero.style.left = `${padX}px`;
@@ -310,9 +303,9 @@ function renderBars(
     const barH = Math.max(1, (Math.abs(v) / span) * innerH);
     const barY = v >= 0 ? baselineY - barH : baselineY;
     const x = padX + i * step + (step - barW) / 2;
-    const labelY = v >= 0
-      ? Math.max(padTop - 4, barY - 17)
-      : Math.min(height - padBottom - 8, barY + barH + 3);
+    // Для отрицательных значений подпись ставим над нулевой линией,
+    // иначе она наезжает на подписи индексов у нижнего края.
+    const labelY = v >= 0 ? Math.max(2, barY - 18) : Math.max(2, baselineY - 18);
 
     const root = element('div', 'viz-bar');
     root.dataset.vizKey = String(key);
@@ -325,7 +318,11 @@ function renderBars(
     root.dataset.labelY = String(labelY);
 
     const rect = element('div', 'viz-bar__rect');
-    if (role) rect.classList.add(`viz-role--${role}`);
+    if (role) {
+      rect.classList.add(`viz-role--${role}`);
+      rect.dataset.role = role;
+    }
+    rect.title = role ? `array[${i}] = ${v} — ${ROLE_LABEL[role]}` : `array[${i}] = ${v}`;
     rect.dataset.vizBar = '1';
     rect.dataset.ty = String(barY);
     rect.dataset.th = String(barH);
@@ -373,7 +370,7 @@ function renderBars(
     idx.style.top = `${height - padBottom + 8}px`;
     stage.appendChild(idx);
 
-    if (role && showRole) {
+    if (role && showRoleText) {
       const roleEl = roleTag(role);
       roleEl.style.left = `${x + barW / 2}px`;
       roleEl.style.top = `${height - padBottom + 24}px`;

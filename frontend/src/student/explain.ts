@@ -183,6 +183,15 @@ export function explainRunFailure(res: ExecutionResult): Explanation | null {
     };
   }
 
+  if (res.status === 'InternalError') {
+    return {
+      title: 'Внутренняя ошибка сервера',
+      what: 'Не удалось выполнить код из-за сбоя на стороне сервера. Само решение, скорее всего, ни при чём.',
+      how: ['Попробуйте запустить ещё раз.', 'Если ошибка повторяется — сообщите преподавателю и приложите время попытки.'],
+      tech: res.statusMessage,
+    };
+  }
+
   return null;
 }
 
@@ -201,6 +210,33 @@ export function parseLineFromMessage(message: string): { line: number | null; te
   const match = /строк[ае]\s+(\d+)\s*[:,-]\s*(.*)/i.exec(message || '');
   if (match) return { line: Number(match[1]), text: match[2] || '' };
   return { line: null, text: message || '' };
+}
+
+/**
+ * Компилятор сообщает номера строк уже обёрнутого/инструментированного кода,
+ * поэтому для части ошибок номер может «съезжать». Для самых частых ошибок
+ * (присваивание вместо сравнения) уточняем строку по тексту исходника.
+ */
+export function suggestDiagnosticLine(code: string, diag: CompileDiagnostic): number | null {
+  const message = diag.message || '';
+  const isTypeMismatch = /CS0029|CS0019|преобразовать тип|неявн|cannot implicitly convert/i.test(message);
+  if (!isTypeMismatch) return null;
+  const lines = code.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!/\b(if|while)\s*\(/.test(line)) continue;
+    // Ищем одиночный «=» внутри условия (присваивание вместо сравнения).
+    if (/(^|[^=!<>])=([^=]|$)/.test(line)) return i + 1;
+  }
+  return null;
+}
+
+/** Возвращает диагностики с уточнёнными (где это надёжно) номерами строк. */
+export function adjustDiagnosticLines(diags: CompileDiagnostic[], code: string): CompileDiagnostic[] {
+  return diags.map((d) => {
+    const line = suggestDiagnosticLine(code, d);
+    return line && line !== d.line ? { ...d, line } : d;
+  });
 }
 
 /** Сравнение фактического и ожидаемого результата для открытых тестов. */

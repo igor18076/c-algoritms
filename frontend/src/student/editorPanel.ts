@@ -1,4 +1,6 @@
-// Центральная панель: Monaco-редактор + панель действий.
+// Центральная панель: Monaco-редактор + понятная панель действий.
+// Верхняя строка — три главных действия с пояснениями, вторая — данные,
+// вспомогательные операции, индикатор автосохранения и справка.
 import type { CompileDiagnostic } from '../api/types';
 import { el } from '../core/utils';
 import { createCsEditor, monaco, setEditorTheme, type CsEditor } from '../monaco/monaco';
@@ -11,7 +13,10 @@ export interface EditorActions {
   onRandomArray: () => void;
   onResetCode: () => void;
   onNextProblem: () => void;
+  onHelp: () => void;
 }
+
+export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
 
 const EXEC_LINE_CLASS = 'exec-line';
 const EXEC_GUTTER_CLASS = 'exec-line-gutter';
@@ -19,39 +24,76 @@ const EXEC_GUTTER_CLASS = 'exec-line-gutter';
 export class EditorPanel {
   readonly editor: CsEditor;
   private pane: HTMLElement;
-  private toolbar: HTMLElement;
   private host: HTMLElement;
   private lineDecorations: string[] = [];
   private fullscreen = false;
-  private busy: HTMLButtonElement[] = [];
+  private primaryButtons: HTMLButtonElement[] = [];
+  private secondaryButtons: HTMLButtonElement[] = [];
+  private nextBtn!: HTMLButtonElement;
+  private fsBtn!: HTMLButtonElement;
+  private inputPreview!: HTMLElement;
+  private saveEl!: HTMLElement;
+  private busyEl!: HTMLElement;
+  private busyLabel!: HTMLElement;
+  private onEscape = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape' && this.fullscreen) this.toggleFullscreen();
+  };
 
   constructor(container: HTMLElement, initialCode: string, actions: EditorActions, onChange: (code: string) => void) {
-    // `container` — это уже готовая панель (.pane.pane--editor).
     this.pane = container;
 
-    this.toolbar = el('div', { className: 'editor-toolbar' });
+    const toolbar = el('div', { className: 'editor-toolbar' });
+    const actionsRow = el('div', { className: 'editor-actions' });
+
+    const runBtn = actionBtn('▶', 'Запустить', 'на ваших данных', 'btn--primary', actions.onRun,
+      'Выполнить код на текущих входных данных и показать возвращаемое значение. Автотесты не запускаются.');
+    const checkBtn = actionBtn('✔', 'Проверить', 'все тесты', 'btn--success', actions.onCheck,
+      'Проверить решение на всех тестах задачи (открытых и скрытых) и получить оценку.');
+    const traceBtn = actionBtn('🎬', 'Визуализация', 'по шагам', 'btn--accent', actions.onTrace,
+      'Выполнить код с трассировкой и показать каждый шаг: массив, переменные, текущую строку.');
+
+    actionsRow.append(runBtn, checkBtn, traceBtn);
+    this.primaryButtons = [runBtn, checkBtn, traceBtn];
+
+    const toolbarRight = el('div', { className: 'editor-toolbar__right' });
+    this.busyEl = el('span', { className: 'editor-status editor-status--busy' });
+    this.busyEl.hidden = true;
+    this.busyEl.appendChild(el('span', { className: 'spinner' }));
+    this.busyLabel = el('span', { className: 'editor-status__text', text: 'Выполняется…' });
+    this.busyEl.appendChild(this.busyLabel);
+
+    this.saveEl = el('span', { className: 'save-chip', title: 'Код автоматически сохраняется на сервере' });
+    this.saveEl.dataset.state = 'idle';
+    this.saveEl.appendChild(el('span', { className: 'save-chip__icon', text: '💾' }));
+    this.saveEl.appendChild(el('span', { className: 'save-chip__text', text: 'Автосохранение' }));
+
+    this.fsBtn = iconBtn('⛶', 'Полноэкранный режим редактора (Esc — выйти)', () => this.toggleFullscreen());
+    toolbarRight.append(this.busyEl, this.saveEl, this.fsBtn);
+
+    toolbar.append(actionsRow, el('span', { className: 'spacer' }), toolbarRight);
+    this.pane.appendChild(toolbar);
+
+    // Вторая строка: входные данные и вспомогательные действия.
+    const subbar = el('div', { className: 'editor-subbar' });
+    const dataBtn = subBtn('✏', 'Данные', actions.onEditInput, 'Изменить входные данные (JSON-аргументы метода)');
+    this.inputPreview = el('button', { className: 'input-preview', type: 'button', title: 'Входные данные' });
+    this.inputPreview.addEventListener('click', actions.onEditInput);
+    const randomBtn = iconBtn('🎲', 'Сгенерировать случайный массив в входных данных', actions.onRandomArray, 'btn--ghost btn--sm');
+    const resetBtn = subBtn('↺', 'Сброс', actions.onResetCode, 'Вернуть код к исходной заготовке (с подтверждением)');
+    this.nextBtn = subBtn('→', 'Далее', actions.onNextProblem, 'Перейти к следующей задаче');
+    const helpBtn = iconBtn('?', 'Как работать с редактором и кнопками', actions.onHelp, 'btn--ghost btn--icon');
+
+    subbar.append(dataBtn, this.inputPreview, randomBtn, resetBtn, this.nextBtn, el('span', { className: 'spacer' }), helpBtn);
+    this.secondaryButtons = [dataBtn, randomBtn, resetBtn, this.nextBtn];
+    this.pane.appendChild(subbar);
+
     this.host = el('div', { className: 'editor-host' });
-
-    const runBtn = toolBtn('▶ Запустить код', 'btn--primary', actions.onRun, 'Запустить код на текущих входных данных');
-    const checkBtn = toolBtn('✔ Проверить решение', 'btn--success', actions.onCheck, 'Запустить полную проверку по всем тестам');
-    const traceBtn = toolBtn('🎬 Визуализация', '', actions.onTrace, 'Запустить визуализацию выполнения');
-    const inputBtn = toolBtn('⌨ Ввод', 'btn--ghost', actions.onEditInput, 'Изменить входные данные');
-    const randomBtn = toolBtn('🎲 Массив', 'btn--ghost', actions.onRandomArray, 'Сгенерировать случайный массив');
-    const resetBtn = toolBtn('↺ Сброс', 'btn--ghost', actions.onResetCode, 'Сбросить код к заготовке');
-    const nextBtn = toolBtn('Следующая →', 'btn--ghost', actions.onNextProblem, 'Перейти к следующей задаче');
-    const fsBtn = toolBtn('⛶', 'btn--ghost', () => this.toggleFullscreen(), 'Полноэкранный режим редактора');
-    fsBtn.classList.add('btn--icon');
-
-    this.toolbar.append(runBtn, checkBtn, traceBtn);
-    this.toolbar.appendChild(el('span', { className: 'spacer' }));
-    this.toolbar.append(inputBtn, randomBtn, resetBtn, nextBtn, fsBtn);
-    this.busy = [runBtn, checkBtn, traceBtn];
-
-    this.pane.appendChild(this.toolbar);
     this.pane.appendChild(this.host);
 
     this.editor = createCsEditor(this.host, initialCode);
     this.editor.onDidChangeModelContent(() => onChange(this.editor.getValue()));
+
+    document.addEventListener('keydown', this.onEscape);
   }
 
   getValue(): string {
@@ -68,8 +110,66 @@ export class EditorPanel {
     setEditorTheme(this.editor, dark);
   }
 
-  setBusy(on: boolean): void {
-    for (const b of this.busy) b.disabled = on;
+  /** Состояние занятости: блокируем действия и показываем, что именно выполняется. */
+  setBusy(on: boolean, label = 'Выполняется…'): void {
+    for (const b of [...this.primaryButtons, ...this.secondaryButtons]) b.disabled = on;
+    this.busyEl.hidden = !on;
+    this.saveEl.hidden = on;
+    this.busyLabel.textContent = label;
+    if (!on) {
+      this.setNextEnabled(this.nextBtn.dataset.enabled !== 'false', this.nextBtn.dataset.reason);
+    }
+  }
+
+  setSaveState(state: SaveState, at: Date | null = null): void {
+    this.saveEl.dataset.state = state;
+    const text = this.saveEl.querySelector('.save-chip__text')!;
+    const icon = this.saveEl.querySelector('.save-chip__icon')!;
+    switch (state) {
+      case 'pending':
+        icon.textContent = '•';
+        text.textContent = 'Есть изменения';
+        this.saveEl.title = 'Изменения будут сохранены автоматически через мгновение';
+        break;
+      case 'saving':
+        icon.textContent = '⏳';
+        text.textContent = 'Сохранение…';
+        this.saveEl.title = 'Код сохраняется на сервере';
+        break;
+      case 'saved': {
+        icon.textContent = '💾';
+        const time = at ? at.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }) : '';
+        text.textContent = time ? `Сохранено ${time}` : 'Сохранено';
+        this.saveEl.title = 'Код сохранён на сервере — он будет доступен при следующем входе';
+        break;
+      }
+      case 'error':
+        icon.textContent = '⚠';
+        text.textContent = 'Не сохранено';
+        this.saveEl.title = 'Не удалось сохранить код. Проверьте соединение с сервером.';
+        break;
+      default:
+        icon.textContent = '💾';
+        text.textContent = 'Автосохранение';
+        this.saveEl.title = 'Код автоматически сохраняется на сервере';
+    }
+  }
+
+  /** Компактный предпросмотр выбранных входных данных. */
+  setInputSummary(json: string): void {
+    const compact = json.replace(/\s+/g, ' ').trim();
+    const short = compact.length > 70 ? compact.slice(0, 67) + '…' : compact;
+    this.inputPreview.textContent = short || 'Входные данные не заданы';
+    this.inputPreview.title = `Входные данные: ${compact}\nНажмите, чтобы изменить`;
+    this.inputPreview.dataset.empty = compact ? 'false' : 'true';
+  }
+
+  setNextEnabled(enabled: boolean, reason?: string): void {
+    this.nextBtn.disabled = !enabled;
+    this.nextBtn.dataset.enabled = String(enabled);
+    this.nextBtn.dataset.reason = reason ?? '';
+    this.nextBtn.title = enabled ? 'Перейти к следующей задаче' : (reason || 'Это последняя задача');
+    this.nextBtn.classList.toggle('btn--dim', !enabled);
   }
 
   highlightLine(line: number | null): void {
@@ -123,15 +223,13 @@ export class EditorPanel {
 
   toggleFullscreen(): void {
     this.fullscreen = !this.fullscreen;
-    this.pane.classList.toggle('editor-host--fullscreen', false);
-    if (this.fullscreen) {
-      this.pane.classList.add('editor-host--fullscreen');
-      document.body.style.overflow = 'hidden';
-    } else {
-      this.pane.classList.remove('editor-host--fullscreen');
-      document.body.style.overflow = '';
-    }
+    this.pane.classList.toggle('editor-pane--fullscreen', this.fullscreen);
+    document.body.classList.toggle('editor-fullscreen-open', this.fullscreen);
+    this.fsBtn.textContent = this.fullscreen ? '⛶' : '⛶';
+    this.fsBtn.title = this.fullscreen ? 'Выйти из полноэкранного режима (Esc)' : 'Полноэкранный режим редактора (Esc — выйти)';
+    this.fsBtn.setAttribute('aria-pressed', String(this.fullscreen));
     this.editor.layout();
+    if (this.fullscreen) this.editor.focus();
   }
 
   layout(): void {
@@ -143,20 +241,58 @@ export class EditorPanel {
   }
 
   dispose(): void {
+    document.removeEventListener('keydown', this.onEscape);
+    document.body.classList.remove('editor-fullscreen-open');
     const model = this.editor.getModel();
     this.editor.dispose();
     model?.dispose();
   }
 }
 
-function toolBtn(label: string, extraClass: string, onClick: () => void, title: string): HTMLButtonElement {
+function actionBtn(
+  icon: string,
+  label: string,
+  hint: string,
+  extraClass: string,
+  onClick: () => void,
+  title: string,
+): HTMLButtonElement {
+  const btn = el('button', {
+    className: `btn action-btn ${extraClass}`,
+    type: 'button',
+    title,
+    'aria-label': `${label}: ${hint}. ${title}`,
+  });
+  btn.appendChild(el('span', { className: 'action-btn__icon', text: icon }));
+  const text = el('span', { className: 'action-btn__text' });
+  text.appendChild(el('span', { className: 'action-btn__label', text: label }));
+  text.appendChild(el('span', { className: 'action-btn__hint', text: hint }));
+  btn.appendChild(text);
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+function iconBtn(text: string, title: string, onClick: () => void, extraClass = 'btn--ghost btn--icon'): HTMLButtonElement {
   const btn = el('button', {
     className: `btn ${extraClass}`.trim(),
-    text: label,
+    type: 'button',
     title,
     'aria-label': title,
-    type: 'button',
+    text,
   });
+  btn.addEventListener('click', onClick);
+  return btn;
+}
+
+function subBtn(icon: string, label: string, onClick: () => void, title: string): HTMLButtonElement {
+  const btn = el('button', {
+    className: 'btn btn--ghost btn--sm subbar-btn',
+    type: 'button',
+    title,
+    'aria-label': title,
+  });
+  btn.appendChild(el('span', { className: 'subbar-btn__icon', text: icon }));
+  btn.appendChild(el('span', { className: 'subbar-btn__label', text: label }));
   btn.addEventListener('click', onClick);
   return btn;
 }

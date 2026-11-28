@@ -270,7 +270,7 @@ export function buildTraceModel(
         callTree.push(node);
         callStackIds.push(node.id);
         pushFrame(e, [], `→ Вызов ${e.method ?? 'метод'}()`, 'вызов', depth);
-        return;
+        continue;
       }
 
       case 'MethodExit': {
@@ -282,7 +282,7 @@ export function buildTraceModel(
         pushFrame(e, [], `← Выход из ${e.method ?? 'метод'}()`, 'выход', depth);
         deleteDepthVars(varsByDepth, depth);
         currentDepth = Math.max(1, depth - 1);
-        return;
+        continue;
       }
 
       case 'Return': {

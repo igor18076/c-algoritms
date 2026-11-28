@@ -59,34 +59,45 @@ export async function renderLogin(root: HTMLElement): Promise<void> {
     teacherCard.classList.toggle('role-card--active', mode === 'teacher');
 
     if (mode === 'student') {
-      const join = field('Код группы', 'text', 'joinCode', 'Например, ABC123', 'input');
-      const name = field('ФИО', 'text', 'fullName', 'Иванов Иван', 'input');
-      formHost.appendChild(join);
-      formHost.appendChild(name);
-      formHost.appendChild(submitBtn('Войти как студент', async () => {
-        const joinCode = join.value.trim();
-        const fullName = name.value.trim();
+      const join = field('Код группы', 'text', 'joinCode', 'Например, ABC123', 'input', 'Код выдаёт преподаватель');
+      const name = field('ФИО', 'text', 'fullName', 'Иванов Иван', 'input', 'Укажите имя и фамилию как в списке группы');
+      formHost.appendChild(join.wrap);
+      formHost.appendChild(name.wrap);
+      const btn = submitBtn('Войти как студент', async () => {
+        const joinCode = join.input.value.trim();
+        const fullName = name.input.value.trim();
         if (!joinCode) return toast('Введите код группы.', 'warning');
         if (!fullName) return toast('Введите ФИО.', 'warning');
         await doLogin(() => api.loginStudent(joinCode, fullName));
-      }));
+      });
+      formHost.appendChild(btn);
+      bindEnter(formHost, btn);
     } else {
       const username = field('Логин', 'text', 'username', 'teacher', 'input');
       const password = field('Пароль', 'password', 'password', '••••••••', 'input');
-      formHost.appendChild(username);
-      formHost.appendChild(password);
-      formHost.appendChild(submitBtn('Войти как преподаватель', async () => {
-        const u = username.value.trim();
-        const p = password.value;
+      formHost.appendChild(username.wrap);
+      formHost.appendChild(password.wrap);
+      const btn = submitBtn('Войти как преподаватель', async () => {
+        const u = username.input.value.trim();
+        const p = password.input.value;
         if (!u || !p) return toast('Введите логин и пароль.', 'warning');
         await doLogin(() => api.loginTeacher(u, p));
-      }));
+      });
+      formHost.appendChild(btn);
+      bindEnter(formHost, btn);
     }
   }
 
-  function field(label: string, type: string, name: string, placeholder: string, cls: string): HTMLInputElement {
-    const f = el('div', { className: 'field' });
-    f.appendChild(el('label', { className: 'field__label', text: label, for: `login-${name}` }));
+  function field(
+    label: string,
+    type: string,
+    name: string,
+    placeholder: string,
+    cls: string,
+    hint?: string,
+  ): { wrap: HTMLElement; input: HTMLInputElement } {
+    const wrap = el('div', { className: 'field' });
+    wrap.appendChild(el('label', { className: 'field__label', text: label, for: `login-${name}` }));
     const input = el('input', {
       className: cls,
       type,
@@ -94,9 +105,20 @@ export async function renderLogin(root: HTMLElement): Promise<void> {
       name,
       placeholder,
       autocomplete: type === 'password' ? 'current-password' : 'off',
+      'aria-label': label,
     });
-    f.appendChild(input);
-    return input;
+    wrap.appendChild(input);
+    if (hint) wrap.appendChild(el('div', { className: 'field__hint', text: hint }));
+    return { wrap, input };
+  }
+
+  function bindEnter(host: HTMLElement, btn: HTMLButtonElement): void {
+    host.addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key === 'Enter') {
+        e.preventDefault();
+        btn.click();
+      }
+    });
   }
 
   function submitBtn(label: string, handler: () => Promise<void>): HTMLButtonElement {

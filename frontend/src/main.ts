@@ -1,5 +1,6 @@
 // Точка входа SPA: инициализация темы, роутера и маршрутов.
 import './styles/main.css';
+import './styles/ux.css';
 import { api } from './api/api';
 import { setSession } from './core/session';
 import { initRouter, navigate, registerRoute, setNotFound, startRouter } from './core/router';
