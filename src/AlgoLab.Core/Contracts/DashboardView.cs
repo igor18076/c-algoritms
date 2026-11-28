@@ -10,6 +10,7 @@ public sealed class DashboardView
     [JsonPropertyName("solvedCount")] public int SolvedCount { get; set; }
     [JsonPropertyName("acceptedCount")] public int AcceptedCount { get; set; }
     [JsonPropertyName("errorCount")] public int ErrorCount { get; set; }
+    [JsonPropertyName("ratingEnabled")] public bool RatingEnabled { get; set; } = true;
     [JsonPropertyName("problems")] public List<ProblemCell> Problems { get; set; } = new();
     [JsonPropertyName("rows")] public List<StudentRow> Rows { get; set; } = new();
 }
@@ -34,6 +35,7 @@ public sealed class Cell
     [JsonPropertyName("status")] public CellStatus Status { get; set; }
     [JsonPropertyName("attempts")] public int Attempts { get; set; }
     [JsonPropertyName("score")] public int? Score { get; set; }
+    [JsonPropertyName("lastSubmissionId")] public int? LastSubmissionId { get; set; }
 }
 
 /// <summary>Полная информация о попытке (для просмотра преподавателем).</summary>

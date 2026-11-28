@@ -125,6 +125,10 @@ export class Player {
     return this.model?.frames[this.current] ?? null;
   }
 
+  dispose(): void {
+    this.stopTimer();
+  }
+
   private emit(): void {
     const frame = this.model?.frames[this.current] ?? null;
     if (this.model) {

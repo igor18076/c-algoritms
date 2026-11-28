@@ -30,6 +30,7 @@ public class TeacherController : ControllerBase
         var students = await _db.Users.Where(u => u.Role == UserRole.Student).OrderBy(u => u.FullName).ToListAsync();
         var problems = await _db.Problems.OrderBy(p => p.Order).ToListAsync();
         var submissions = await _db.Submissions.ToListAsync();
+        var ratingEnabled = await _db.Sessions.AnyAsync(s => s.ShowRating) || !await _db.Sessions.AnyAsync();
 
         var rows = new List<StudentRow>();
         int solvedCount = 0, acceptedCount = 0, errorCount = 0;
@@ -42,15 +43,17 @@ public class TeacherController : ControllerBase
                 var subs = submissions.Where(s => s.UserId == student.Id && s.ProblemId == p.Id).ToList();
                 var status = await _problems.GetStatusAsync(student.Id, p.Id);
                 int? score = null;
+                int? lastSubmissionId = null;
                 foreach (var s in subs)
                 {
                     var sc = s.ScoreJson is null ? null : DeserializeScore(s.ScoreJson);
                     if (sc is not null && (score is null || sc.Total > score)) score = sc.Total;
                     if (s.Status == ExecutionStatus.Accepted) acceptedCount++;
                     else if (s.Status != ExecutionStatus.Accepted) errorCount++;
+                    if (lastSubmissionId is null || s.Id > lastSubmissionId) lastSubmissionId = s.Id;
                 }
                 if (status == CellStatus.Solved) solvedCount++;
-                row.Cells.Add(new Cell { Slug = p.Slug, Status = status, Attempts = subs.Count, Score = score });
+                row.Cells.Add(new Cell { Slug = p.Slug, Status = status, Attempts = subs.Count, Score = score, LastSubmissionId = lastSubmissionId });
             }
             rows.Add(row);
         }
@@ -61,6 +64,7 @@ public class TeacherController : ControllerBase
             SolvedCount = solvedCount,
             AcceptedCount = acceptedCount,
             ErrorCount = errorCount,
+            RatingEnabled = ratingEnabled,
             Problems = problems.Select(p => new ProblemCell { Slug = p.Slug, Title = p.Title, Order = p.Order }).ToList(),
             Rows = rows,
         });

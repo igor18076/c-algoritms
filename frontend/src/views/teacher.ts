@@ -11,7 +11,7 @@ import {
   type SubmissionView,
 } from '../api/types';
 import { openModal } from '../core/modal';
-import { navigate } from '../core/router';
+import { navigate, setViewCleanup } from '../core/router';
 import { setSession } from '../core/session';
 import { syncThemeButtons } from '../core/theme';
 import { toast, toastFromError } from '../core/toast';
@@ -370,10 +370,10 @@ export async function renderTeacher(root: HTMLElement): Promise<void> {
   pollTimer = setInterval(() => void load(false), POLL_INTERVAL);
 
   // Очистка таймера при уходе со страницы.
-  window.addEventListener('hashchange', () => {
+  setViewCleanup(() => {
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
     }
-  }, { once: true });
+  });
 }

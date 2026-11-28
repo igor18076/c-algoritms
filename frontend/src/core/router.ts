@@ -17,6 +17,12 @@ const routes: Route[] = [];
 let notFoundHandler: RouteHandler | null = null;
 let rootEl: HTMLElement;
 let currentPath: string | null = null;
+let cleanupFn: (() => void) | null = null;
+
+// View регистрирует функцию очистки (снятие слушателей, dispose редактора/таймеров).
+export function setViewCleanup(fn: (() => void) | null): void {
+  cleanupFn = fn;
+}
 
 export function initRouter(root: HTMLElement): void {
   rootEl = root;
@@ -54,6 +60,17 @@ function parseHash(): { path: string; query: URLSearchParams } {
 async function dispatch(): Promise<void> {
   const { path } = parseHash();
   currentPath = path;
+
+  // Вызываем очистку предыдущего view (снятие слушателей, dispose редактора).
+  if (cleanupFn) {
+    const fn = cleanupFn;
+    cleanupFn = null;
+    try {
+      fn();
+    } catch {
+      /* ignore */
+    }
+  }
 
   // Сначала очищаем контейнер, чтобы не было наложения при асинхронных переходах.
   clear(rootEl);

@@ -451,7 +451,9 @@ code, pre {
 .brand {
   display: flex; align-items: center; gap: 9px;
   font-size: 17px; font-weight: 800; letter-spacing: -0.3px;
+  color: var(--text); cursor: pointer;
 }
+.brand:hover { opacity: 0.9; }
 .brand__logo {
   width: 28px; height: 28px; border-radius: 7px;
   display: flex; align-items: center; justify-content: center;

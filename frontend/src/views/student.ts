@@ -11,7 +11,7 @@ import {
   type CompileDiagnostic,
 } from '../api/types';
 import { makeResizable } from '../core/resize';
-import { navigate } from '../core/router';
+import { navigate, setViewCleanup } from '../core/router';
 import { setSession } from '../core/session';
 import { syncThemeButtons } from '../core/theme';
 import { toast, toastFromError } from '../core/toast';
@@ -188,6 +188,14 @@ export async function renderStudent(root: HTMLElement, params: Record<string, st
   };
   window.addEventListener('resize', onLayout);
   window.addEventListener('algolab:layout', onLayout);
+
+  // Очистка при уходе со страницы.
+  setViewCleanup(() => {
+    window.removeEventListener('resize', onLayout);
+    window.removeEventListener('algolab:layout', onLayout);
+    player.dispose();
+    editorPanel.dispose();
+  });
 
   // ---------- Кнопки в верхней панели ----------
   const navBtn = el('button', { className: 'btn btn--ghost', text: '📚 Задачи' });

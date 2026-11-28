@@ -141,6 +141,12 @@ export class EditorPanel {
   focus(): void {
     this.editor.focus();
   }
+
+  dispose(): void {
+    const model = this.editor.getModel();
+    this.editor.dispose();
+    model?.dispose();
+  }
 }
 
 function toolBtn(label: string, extraClass: string, onClick: () => void, title: string): HTMLButtonElement {
