@@ -18,3 +18,4 @@ src/AlgoLab.Web/wwwroot/dist/
 README.md
 docs/
 tests/
+.run/
